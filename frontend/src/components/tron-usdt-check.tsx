@@ -1,0 +1,118 @@
+"use client";
+
+import { useState } from "react";
+import type { FormEvent } from "react";
+
+type FreezeResult = {
+  check_id: string;
+  network: "TRON_MAINNET";
+  address: string;
+  asset: "USDT";
+  contract_address: string;
+  status: "BLACKLISTED" | "NOT_BLACKLISTED";
+  checked_at: string;
+  official_source: string;
+  contract_explorer: string;
+  interpretation: string;
+};
+
+const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010";
+
+export function TronUsdtCheck() {
+  const [address, setAddress] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<FreezeResult | null>(null);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      const response = await fetch(`${apiBaseUrl}/v1/screening/tron-usdt-freeze`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ address: address.trim() }),
+        cache: "no-store",
+      });
+      const payload = (await response.json()) as FreezeResult | { detail?: string };
+      if (!response.ok) {
+        throw new Error("detail" in payload ? payload.detail ?? "TRON check failed." : `HTTP ${response.status}`);
+      }
+      setResult(payload as FreezeResult);
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Unable to query the TRON USDT contract.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <section className="screening-panel tron-check-panel" aria-labelledby="tron-usdt-title">
+      <div className="screening-panel-heading">
+        <div>
+          <div className="eyebrow">ISSUER STATUS CHECK <span>·</span> TRON</div>
+          <h2 id="tron-usdt-title">TRON · USDT blacklist status</h2>
+          <p>Read-only live query against Tether&apos;s official TRC20 contract. No wallet connection or transaction signing.</p>
+        </div>
+        <span className="chain-chip"><i /> TRON MAINNET · TRC20</span>
+      </div>
+      <form className="screening-form" onSubmit={submit}>
+        <label htmlFor="tron-wallet-address">TRON address</label>
+        <div className="screening-input-row">
+          <input
+            id="tron-wallet-address"
+            name="tronAddress"
+            type="text"
+            inputMode="text"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="T..."
+            value={address}
+            onChange={(event) => setAddress(event.target.value)}
+            maxLength={34}
+            minLength={34}
+            required
+            aria-describedby="tron-address-help"
+          />
+          <button type="submit" className="button button--primary screening-submit" disabled={loading || address.trim().length !== 34}>
+            {loading ? "Checking…" : "Check USDT status"}
+          </button>
+        </div>
+        <div className="screening-form-footer">
+          <span id="tron-address-help">Enter a 34-character TRON mainnet Base58Check address.</span>
+          <span>Live contract query · Read-only</span>
+        </div>
+      </form>
+      {error && <div className="screening-error" role="alert">{error}</div>}
+      {result && (
+        <div className="screening-result" aria-live="polite">
+          <div className="result-topline">
+            <div>
+              <span className={`result-status ${result.status === "BLACKLISTED" ? "result-status--match" : "result-status--unknown"}`}>
+                <i /> {result.status.replaceAll("_", " ")}
+              </span>
+              <div className="result-address">{result.address}</div>
+            </div>
+            <div className="result-id">ID · {result.check_id.slice(0, 8).toUpperCase()}</div>
+          </div>
+          <p className="result-interpretation">{result.interpretation}</p>
+          <div className="coverage-grid coverage-grid--two">
+            <div><span>Asset</span><strong>USDT · TRC20</strong></div>
+            <div><span>Check type</span><strong>Live read-only contract call</strong></div>
+          </div>
+          <div className="result-meta">Checked {new Date(result.checked_at).toLocaleString()} · Contract {result.contract_address}</div>
+          <div className="coverage-snapshot"><a href={result.official_source} target="_blank" rel="noreferrer">Tether supported protocols ↗</a> · <a href={result.contract_explorer} target="_blank" rel="noreferrer">View contract on TRONSCAN ↗</a></div>
+        </div>
+      )}
+      {!result && !error && (
+        <div className="screening-empty">
+          <span className="empty-icon">⌕</span>
+          <strong>Ready to check USDT issuer status</strong>
+          <p>This check reports only the blacklist state returned by the TRON USDT contract. It is separate from sanctions screening.</p>
+        </div>
+      )}
+    </section>
+  );
+}

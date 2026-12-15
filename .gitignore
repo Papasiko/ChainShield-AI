@@ -1,0 +1,46 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+*.backup
+*.bak
+*.pem
+*.key
+*.p12
+*.pfx
+*.seed
+
+# Runtime data
+/data/
+/artifacts/
+/infra/backup/*.sql
+/infra/backup/*.dump
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+dist/
+coverage/
+npm-debug.log*
+
+# IDE / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# TypeScript build metadata
+*.tsbuildinfo

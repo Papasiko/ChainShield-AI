@@ -1,0 +1,50 @@
+[build-system]
+requires = ["setuptools==80.9.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "chainshield-api"
+version = "0.4.0"
+description = "Local-first EVM wallet screening and investigation API"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+license = { text = "Proprietary - license decision pending" }
+authors = [{ name = "ChainShield AI contributors" }]
+dependencies = [
+  "fastapi==0.166.0",
+  "uvicorn[standard]==0.56.0",
+  "pydantic-settings==2.16.4",
+  "asyncpg==0.32.0",
+  "neo4j==6.4.1",
+  "redis==8.2.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest==9.2.0",
+  "httpx==0.29.0",
+  "ruff==0.17.7",
+  "mypy==2.4.1",
+  "pip-audit==2.10.1",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["app*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP"]
+ignore = ["E501"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+warn_unused_ignores = true
