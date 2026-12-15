@@ -1,7 +1,12 @@
+
 "use client";
 
 import { useState } from "react";
 import type { FormEvent } from "react";
+import {
+  getApiErrorMessage,
+  validateWalletAddress,
+} from "../lib/address-validation";
 
 type FreezeResult = {
   check_id: string;
@@ -16,7 +21,8 @@ type FreezeResult = {
   interpretation: string;
 };
 
-const apiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010";
+const apiBaseUrl =
+  process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8010";
 
 export function TronUsdtCheck() {
   const [address, setAddress] = useState("");
@@ -26,40 +32,78 @@ export function TronUsdtCheck() {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setLoading(true);
+
     setError(null);
     setResult(null);
+
+    const validationError = validateWalletAddress(address, "TRON");
+
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setLoading(true);
+
     try {
-      const response = await fetch(`${apiBaseUrl}/v1/screening/tron-usdt-freeze`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ address: address.trim() }),
-        cache: "no-store",
-      });
-      const payload = (await response.json()) as FreezeResult | { detail?: string };
+      const response = await fetch(
+        `${apiBaseUrl}/v1/screening/tron-usdt-freeze`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ address: address.trim() }),
+          cache: "no-store",
+        },
+      );
+
+      const payload: unknown = await response.json().catch(() => null);
+
       if (!response.ok) {
-        throw new Error("detail" in payload ? payload.detail ?? "TRON check failed." : `HTTP ${response.status}`);
+        throw new Error(
+          getApiErrorMessage(
+            payload,
+            `TRON check failed (HTTP ${response.status}).`,
+          ),
+        );
       }
+
       setResult(payload as FreezeResult);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Unable to query the TRON USDT contract.");
+      setError(
+        caught instanceof Error
+          ? caught.message
+          : "Unable to query the TRON USDT contract.",
+      );
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <section className="screening-panel tron-check-panel" aria-labelledby="tron-usdt-title">
+    <section
+      className="screening-panel tron-check-panel"
+      aria-labelledby="tron-usdt-title"
+    >
       <div className="screening-panel-heading">
         <div>
-          <div className="eyebrow">ISSUER STATUS CHECK <span>·</span> TRON</div>
-          <h2 id="tron-usdt-title">TRON · USDT blacklist status</h2>
-          <p>Read-only live query against Tether&apos;s official TRC20 contract. No wallet connection or transaction signing.</p>
+          <div className="eyebrow">
+            ISSUER STATUS CHECK <span>|</span> TRON
+          </div>
+          <h2 id="tron-usdt-title">TRON | USDT blacklist status</h2>
+          <p>
+            Read-only live query against Tether&apos;s official TRC20 contract.
+            No wallet connection or transaction signing.
+          </p>
         </div>
-        <span className="chain-chip"><i /> TRON MAINNET · TRC20</span>
+
+        <span className="chain-chip">
+          <i /> TRON MAINNET | TRC20
+        </span>
       </div>
+
       <form className="screening-form" onSubmit={submit}>
         <label htmlFor="tron-wallet-address">TRON address</label>
+
         <div className="screening-input-row">
           <input
             id="tron-wallet-address"
@@ -71,46 +115,105 @@ export function TronUsdtCheck() {
             placeholder="T..."
             value={address}
             onChange={(event) => setAddress(event.target.value)}
-            maxLength={34}
-            minLength={34}
+            maxLength={128}
             required
             aria-describedby="tron-address-help"
           />
-          <button type="submit" className="button button--primary screening-submit" disabled={loading || address.trim().length !== 34}>
-            {loading ? "Checking…" : "Check USDT status"}
+
+          <button
+            type="submit"
+            className="button button--primary screening-submit"
+            disabled={loading || !address.trim()}
+          >
+            {loading ? "Checking..." : "Check USDT status"}
           </button>
         </div>
+
         <div className="screening-form-footer">
-          <span id="tron-address-help">Enter a 34-character TRON mainnet Base58Check address.</span>
-          <span>Live contract query · Read-only</span>
+          <span id="tron-address-help">
+            Enter a valid TRON mainnet Base58Check address.
+          </span>
+          <span>Live contract query | Read-only</span>
         </div>
       </form>
-      {error && <div className="screening-error" role="alert">{error}</div>}
+
+      {error && (
+        <div className="screening-error" role="alert">
+          {error}
+        </div>
+      )}
+
       {result && (
         <div className="screening-result" aria-live="polite">
           <div className="result-topline">
             <div>
-              <span className={`result-status ${result.status === "BLACKLISTED" ? "result-status--match" : "result-status--unknown"}`}>
+              <span
+                className={`result-status ${
+                  result.status === "BLACKLISTED"
+                    ? "result-status--match"
+                    : "result-status--unknown"
+                }`}
+              >
                 <i /> {result.status.replaceAll("_", " ")}
               </span>
+
               <div className="result-address">{result.address}</div>
             </div>
-            <div className="result-id">ID · {result.check_id.slice(0, 8).toUpperCase()}</div>
+
+            <div className="result-id">
+              ID | {result.check_id.slice(0, 8).toUpperCase()}
+            </div>
           </div>
-          <p className="result-interpretation">{result.interpretation}</p>
+
+          <p className="result-interpretation">
+            {result.interpretation}
+          </p>
+
           <div className="coverage-grid coverage-grid--two">
-            <div><span>Asset</span><strong>USDT · TRC20</strong></div>
-            <div><span>Check type</span><strong>Live read-only contract call</strong></div>
+            <div>
+              <span>Asset</span>
+              <strong>USDT | TRC20</strong>
+            </div>
+
+            <div>
+              <span>Check type</span>
+              <strong>Live read-only contract call</strong>
+            </div>
           </div>
-          <div className="result-meta">Checked {new Date(result.checked_at).toLocaleString()} · Contract {result.contract_address}</div>
-          <div className="coverage-snapshot"><a href={result.official_source} target="_blank" rel="noreferrer">Tether supported protocols ↗</a> · <a href={result.contract_explorer} target="_blank" rel="noreferrer">View contract on TRONSCAN ↗</a></div>
+
+          <div className="result-meta">
+            Checked {new Date(result.checked_at).toLocaleString()} |
+            Contract {result.contract_address}
+          </div>
+
+          <div className="coverage-snapshot">
+            <a
+              href={result.official_source}
+              target="_blank"
+              rel="noreferrer"
+            >
+              Tether supported protocols
+            </a>
+            {" | "}
+            <a
+              href={result.contract_explorer}
+              target="_blank"
+              rel="noreferrer"
+            >
+              View contract on TRONSCAN
+            </a>
+          </div>
         </div>
       )}
+
       {!result && !error && (
         <div className="screening-empty">
-          <span className="empty-icon">⌕</span>
+          <span className="empty-icon">TRON</span>
           <strong>Ready to check USDT issuer status</strong>
-          <p>This check reports only the blacklist state returned by the TRON USDT contract. It is separate from sanctions screening.</p>
+          <p>
+            This check reports only the blacklist state returned by the
+            TRON USDT contract. It is separate from sanctions screening.
+          </p>
         </div>
       )}
     </section>
