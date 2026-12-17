@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 from uuid import uuid4
 
@@ -76,12 +76,22 @@ async def screen_wallet(payload: WalletScreeningRequest, request: Request) -> Wa
 
     async with pool.acquire() as connection:
         async with connection.transaction(isolation="repeatable_read"):
+            # Fetch all required fields without filtering by is_enabled in SQL
             chain = await connection.fetchrow(
-                "SELECT chain_id FROM supported_chains WHERE chain_id = $1 AND is_enabled = TRUE",
+                "SELECT chain_id, network_family, is_enabled FROM supported_chains WHERE chain_id = $1",
                 payload.chain_id,
             )
-            if chain is None:
+
+            # Check 1: Chain not found OR disabled → HTTP 404
+            if chain is None or not chain["is_enabled"]:
                 raise HTTPException(status_code=404, detail="Unsupported or disabled chain_id")
+
+            # Check 2: Network family must be EVM → HTTP 400
+            if chain["network_family"] != "EVM":
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Wallet screening requires EVM network family; requested chain '{chain['network_family']}' is not supported for wallet screening"
+                )
 
             rows = await connection.fetch(
                 """
@@ -131,7 +141,7 @@ async def screen_wallet(payload: WalletScreeningRequest, request: Request) -> Wa
             )
 
             result = "OFFICIAL_SANCTIONS_MATCH" if rows else "NO_KNOWN_MATCH"
-            checked_at = datetime.now(timezone.utc)
+            checked_at = datetime.now(UTC)
             snapshot_ids = [row["snapshot_id"] for row in coverage_rows]
             await connection.execute(
                 """

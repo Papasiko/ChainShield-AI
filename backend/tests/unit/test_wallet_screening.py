@@ -1,5 +1,5 @@
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import pytest
 from fastapi.testclient import TestClient
@@ -17,17 +17,20 @@ class FakeTransaction:
 
 
 class FakeConnection:
-    def __init__(self, *, matches=None, chain_exists=True, snapshot_count=0):
+    def __init__(self, *, matches=None, chain_exists=True, snapshot_count=0, network_family="EVM", chain_enabled=True):
         self.matches = matches or []
         self.chain_exists = chain_exists
         self.snapshot_count = snapshot_count
+        # Constructor parameters for chain configuration
+        self.network_family = network_family
+        self.chain_enabled = chain_enabled
         self.coverage_snapshots = [
             {
                 "snapshot_id": index + 1,
                 "source_code": "TEST-SOURCE",
                 "source_version": f"test-v{index + 1}",
                 "snapshot_sha256": None,
-                "imported_at": datetime(2026, 12, 1, tzinfo=timezone.utc),
+                "imported_at": datetime(2026, 12, 1, tzinfo=UTC),
             }
             for index in range(snapshot_count)
         ]
@@ -39,7 +42,14 @@ class FakeConnection:
 
     async def fetchrow(self, query, *args):
         if "FROM supported_chains" in query:
-            return {"chain_id": args[0]} if self.chain_exists else None
+            # Return chain record with configured fields
+            if self.chain_exists:
+                return {
+                    "chain_id": args[0],
+                    "network_family": self.network_family,
+                    "is_enabled": self.chain_enabled,
+                }
+            return None
         if "FROM sanctions_snapshots AS snap" in query:
             return {
                 "snapshot_count": self.snapshot_count,
@@ -124,7 +134,7 @@ def test_wallet_screening_normalizes_address_for_exact_lookup():
 
 
 def test_wallet_screening_returns_official_match_with_provenance():
-    imported_at = datetime(2026, 12, 1, tzinfo=timezone.utc)
+    imported_at = datetime(2026, 12, 1, tzinfo=UTC)
     match = {
         "source_code": "TEST-OFFICIAL",
         "source_name": "Synthetic Official Test List",
@@ -178,26 +188,124 @@ def test_invalid_evm_address_is_rejected(address):
 def test_supported_chains_includes_tron_mainnet():
     connection = FakeConnection()
     async def fetch_chains(query, *args):
-        return [
-        {
-            "chain_id": 1,
-            "chain_key": "ethereum-mainnet",
-            "display_name": "Ethereum Mainnet",
-            "network_family": "EVM",
-            "native_asset": "ETH",
-            "is_enabled": True,
-        },
-        {
-            "chain_id": 728126428,
-            "chain_key": "tron-mainnet",
-            "display_name": "TRON Mainnet",
-            "network_family": "TRON",
-            "native_asset": "TRX",
-            "is_enabled": True,
-        },
-        ]
+        if "FROM supported_chains" in query:
+            return [
+                {
+                    "chain_id": 1,
+                    "chain_key": "ethereum-mainnet",
+                    "display_name": "Ethereum Mainnet",
+                    "network_family": "EVM",
+                    "native_asset": "ETH",
+                    "is_enabled": True,
+                },
+                {
+                    "chain_id": 728126428,
+                    "chain_key": "tron-mainnet",
+                    "display_name": "TRON Mainnet",
+                    "network_family": "TRON",
+                    "native_asset": "TRX",
+                    "is_enabled": True,
+                },
+            ]
+        raise AssertionError(f"Unexpected fetch query: {query}")
     connection.fetch = fetch_chains
     with make_client(connection) as client:
         response = client.get("/v1/chains")
     assert response.status_code == 200
     assert {item["key"] for item in response.json()["items"]} == {"ethereum-mainnet", "tron-mainnet"}
+
+
+def test_tron_mainnet_rejected_for_evm_wallet_screening():
+    """TRON chain ID should be rejected with HTTP 400 for wallet screening."""
+    connection = FakeConnection(
+        chain_exists=True,
+        network_family="TRON",
+        chain_enabled=True
+    )
+
+    with make_client(connection) as client:
+        response = client.post(
+            "/v1/screening/wallet",
+            json={
+                "chain_id": 728126428,
+                "address": "0x0000000000000000000000000000000000000000"
+            },
+        )
+
+    assert response.status_code == 400
+    data = response.json()
+    assert "EVM network family" in data["detail"]
+    assert "TRON" in data["detail"]
+
+    assert connection.inserted == []
+
+
+def test_disabled_chain_rejected_with_404():
+    """Disabled chain should return HTTP 404 (not proceed to screening)."""
+    connection = FakeConnection(
+        chain_exists=True,
+        network_family="EVM",
+        chain_enabled=False
+    )
+
+    with make_client(connection) as client:
+        response = client.post(
+            "/v1/screening/wallet",
+            json={
+                "chain_id": 999,
+                "address": "0x0000000000000000000000000000000000000000"
+            },
+        )
+
+    assert response.status_code == 404
+    data = response.json()
+    assert "Unsupported or disabled chain_id" in data["detail"]
+
+    assert connection.inserted == []
+
+
+def test_unknown_chain_id_rejected_with_404():
+    """Unknown chain ID should return HTTP 404."""
+    connection = FakeConnection(
+        chain_exists=False,
+        network_family="EVM",  # Default value used but not returned since chain_exists=False
+        chain_enabled=True      # Default value used but not returned since chain_exists=False
+    )
+
+    with make_client(connection) as client:
+        response = client.post(
+            "/v1/screening/wallet",
+            json={
+                "chain_id": 999,
+                "address": "0x0000000000000000000000000000000000000000"
+            },
+        )
+
+    assert response.status_code == 404
+    data = response.json()
+    assert "Unsupported or disabled chain_id" in data["detail"]
+
+    assert connection.inserted == []
+
+
+def test_ethereum_mainnet_still_accepted():
+    """Ethereum Mainnet (chain_id=1) should continue to work normally."""
+    connection = FakeConnection(
+        chain_exists=True,
+        network_family="EVM",
+        chain_enabled=True
+    )
+
+    with make_client(connection) as client:
+        response = client.post(
+            "/v1/screening/wallet",
+            json={
+                "chain_id": 1,
+                "address": "0x0000000000000000000000000000000000000000"
+            },
+        )
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["result"] == "NO_KNOWN_MATCH"
+    assert data["coverage"]["official_snapshots_loaded"] == 0
