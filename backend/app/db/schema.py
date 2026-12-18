@@ -36,10 +36,14 @@ CREATE TABLE IF NOT EXISTS sanctions_snapshots (
     effective_at TIMESTAMPTZ,
     sha256 TEXT,
     record_count INTEGER NOT NULL DEFAULT 0 CHECK (record_count >= 0),
+       wallet_address_count INTEGER NOT NULL DEFAULT 0 CHECK (wallet_address_count >= 0),
     status TEXT NOT NULL DEFAULT 'STAGED'
         CHECK (status IN ('STAGED', 'ACTIVE', 'SUPERSEDED', 'FAILED')),
     UNIQUE (source_id, source_version)
 );
+ALTER TABLE sanctions_snapshots
+ADD COLUMN IF NOT EXISTS wallet_address_count INTEGER NOT NULL DEFAULT 0
+CHECK (wallet_address_count >= 0);
 
 CREATE INDEX IF NOT EXISTS ix_sanctions_snapshots_active
     ON sanctions_snapshots (source_id, imported_at DESC)
@@ -123,7 +127,12 @@ ON CONFLICT (chain_id) DO UPDATE SET
     is_enabled = TRUE,
     updated_at = NOW();
 
-INSERT INTO schema_migrations (version) VALUES ('0001_wallet_screening'), ('0002_screening_coverage'), ('0003_tron_usdt_freeze_check'), ('0004_ethereum_usdt_freeze_check')
+INSERT INTO schema_migrations (version) VALUES
+('0001_wallet_screening'),
+('0002_screening_coverage'),
+('0003_tron_usdt_freeze_check'),
+('0004_ethereum_usdt_freeze_check'),
+('0005_ofac_wallet_address_count')
 ON CONFLICT (version) DO NOTHING;
 """
 
