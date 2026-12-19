@@ -1,87 +1,124 @@
 # ChainShield AI
 
-**Local-first EVM wallet screening and blockchain exposure investigation.**
+ChainShield AI is a local-first project for screening blockchain wallet addresses against official sanctions data.
 
-ChainShield AI is an investigative decision-support platform designed for exchanges, financial institutions, compliance teams and investigative units. The product separates official sanctions-address matches, entity attribution, direct/indirect exposure, risk, confidence and human review status. It does not determine guilt, establish wallet ownership from graph proximity, or perform enforcement actions.
+It currently supports direct EVM address screening, with an OFAC SDN ingestion pipeline that imports, validates, and versions sanctions records. When an address matches, the API returns information about the source and snapshot behind that result, so the finding can be traced back to the data it came from.
 
-> **Current delivery status:** Phase 1 direct-screening foundation plus read-only USDT blacklist-status adapters for Ethereum and TRON (0.4.0). The API includes an Ethereum Mainnet and TRON Mainnet registry, direct-address sanctions screening, and issuer-status checks recorded in PostgreSQL. The database starts without official sanctions records; sanctions feed ingestion, transaction indexing, graph investigations, cases and reporting are not yet implemented.
+The project also includes read-only USDT blacklist checks for Ethereum and TRON.
 
-## Product guardrails
+ChainShield AI is still under active development. It does not index every transaction on a blockchain, prove who controls a wallet, or make legal decisions. A missing sanctions match should never be treated as proof that an address is safe.
 
-- An on-chain graph relationship does not prove ownership, control, location, sanctions status or wrongdoing.
-- `NO_KNOWN_MATCH` means no match was found in the sources, networks, time range and data coverage actually checked; it does not mean a wallet is clean.
-- Exact official sanctions matching requires a supported address identifier, network context, source version and provenance.
-- Risk, confidence and legal/compliance workflow status remain separate.
-- No wallet connection, private key/seed phrase collection, transaction signing/broadcasting, freezing, blocking or automatic enforcement.
-- Demo fixtures, when introduced, will be synthetic and explicitly labelled.
+## Current status
 
-## Technology baseline
+The current implementation includes:
 
-| Layer | Technology | Initial responsibility |
-|---|---|---|
-| Frontend | Next.js 16 / React 19 / TypeScript | Dark Enterprise operator workspace |
-| API | Python 3.12 / FastAPI | API boundary and domain services |
-| System of record | PostgreSQL 16 | Tenant/business records and evidence metadata |
-| Graph projection | Neo4j Community 5.26 | Rebuildable address/transaction graph |
-| Cache / broker | Valkey 9 | Cache, job coordination and locks |
-| File storage | Local persistent volume | Evidence/export objects behind an adapter |
-| Deployment | Docker Compose | Local/self-hosted development environment |
+- Ethereum Mainnet and TRON Mainnet in the supported-chain registry.
+- Direct wallet-address screening for EVM networks.
+- An OFAC SDN XML ingestion pipeline.
+- SHA256 verification and versioned sanctions snapshots.
+- Transactional imports and explicit snapshot activation.
+- Source and entity attribution in screening results.
+- Read-only USDT blacklist checks on Ethereum and TRON.
+- PostgreSQL audit records for screening requests.
+- A local development environment managed with Docker Compose.
 
-The architecture is a modular monolith with independently runnable workers when asynchronous workloads are introduced. Redis/MinIO in the original PRD draft are superseded for the initial implementation by Valkey and local file storage; see `docs/adr/0004-valkey-and-local-file-storage.md`.
+The development database currently contains an active OFAC SDN snapshot with 19,635 records and 124 Ethereum wallet addresses.
+
+That snapshot is data in the current development database; it is not bundled into a fresh installation. A new database needs to go through the OFAC ingestion and activation workflow before sanctions records are available for screening.
+
+## What screening results mean
+
+The wallet screening API returns one of two primary results:
+
+- `OFFICIAL_SANCTIONS_MATCH`: a direct address match was found in an active snapshot from an enabled official sanctions source.
+- `NO_KNOWN_MATCH`: no direct match was found in the active sources checked by the application.
+
+Both results need context.
+
+A match should be reviewed against the underlying source record and the applicable jurisdiction. Likewise, `NO_KNOWN_MATCH` does not mean that a wallet is clean or free from risk. It describes only what the available data found at the time of the check.
+
+The current implementation performs exact direct-address matching. Transaction exposure analysis and graph-based investigations are separate areas of planned work.
+
+## Technology
+
+| Component | Technology |
+|---|---|
+| Frontend | Next.js 16, React 19, TypeScript |
+| Backend | Python 3.12, FastAPI |
+| Database | PostgreSQL 16 |
+| Graph database | Neo4j Community 5.26 |
+| Cache and coordination | Valkey 9 |
+| File storage | Local persistent volume |
+| Development environment | Docker Compose |
+
+The backend is organized as a modular monolith. Valkey and local file storage are used in the initial implementation instead of Redis and MinIO from the original architecture draft. See `docs/adr/0004-valkey-and-local-file-storage.md`.
 
 ## Requirements
 
-- Windows 11 with Docker Desktop + WSL2, or Linux with Docker Engine and Compose plugin.
-- Internet access for the initial Docker image and package downloads. Once images and dependencies are cached, local startup does not require a paid cloud service.
-- Recommended developer machine: 16 GB RAM. Neo4j receives a constrained memory budget in Compose.
+- Windows 11 with Docker Desktop and WSL2, or Linux with Docker Engine and the Compose plugin.
+- Internet access for the initial image and package downloads.
+- 16 GB RAM recommended for local development.
 
-Python and Node are not required on the host for the Docker-based run path.
+The Docker-based setup does not require Python or Node.js to be installed on the host.
 
-## Quick start — Windows PowerShell
+## Getting started
 
-From the repository root:
+### Windows PowerShell
+
+Run these commands from the repository root:
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\infra\scripts\init-env.ps1
 docker compose up --build -d
 docker compose ps
+
 Invoke-RestMethod http://localhost:8010/system/health
 Invoke-RestMethod http://localhost:8010/system/ready
 Invoke-RestMethod http://localhost:8010/v1/chains
+
 Start-Process http://localhost:3000
 ```
 
-The initializer creates a local `.env` containing cryptographically random secrets and refuses to overwrite an existing file. Keep `.env` private; it is ignored by Git. Rotate local secrets intentionally with `-Force` only after planning how persistent database credentials will be changed.
+The initialization script creates a local `.env` file with randomly generated secrets and will not overwrite an existing file. Keep `.env` private; it is excluded from Git.
 
-## Quick start — Linux / macOS
+### Linux and macOS
+
+Create the environment file and replace its empty secret values with strong random values before starting the services:
 
 ```bash
 cp .env.example .env
-# Replace the empty secret values with long random values before starting services.
+```
+
+Then run:
+
+```bash
 docker compose up --build -d
 docker compose ps
+
 curl -fsS http://localhost:8010/system/health
 curl -fsS http://localhost:8010/system/ready
 curl -fsS http://localhost:8010/v1/chains
 ```
 
-## Local URLs
+## Local services
 
-- Frontend: <http://localhost:3000>
-- API: <http://localhost:8010>
-- API liveness: <http://localhost:8010/system/health>
-- API readiness (PostgreSQL + Neo4j + Valkey): <http://localhost:8010/system/ready>
-- Supported chains: <http://localhost:8010/v1/chains>
-- OpenAPI: <http://localhost:8010/openapi.json>
-- Interactive API docs in development: <http://localhost:8010/docs>
+| Service | Address |
+|---|---|
+| Frontend | http://localhost:3000 |
+| API | http://localhost:8010 |
+| Health check | http://localhost:8010/system/health |
+| Readiness check | http://localhost:8010/system/ready |
+| Supported chains | http://localhost:8010/v1/chains |
+| OpenAPI schema | http://localhost:8010/openapi.json |
+| Interactive API docs | http://localhost:8010/docs |
 
-Database ports are not published to the host. Only the frontend and API are bound to loopback interfaces by default.
+The application ports are bound to localhost by default. Database ports are not published to the host.
 
-## Wallet screening API
+## Wallet screening
 
-`GET /v1/chains` lists enabled chains. The first build enables Ethereum Mainnet (`chain_id=1`).
+The supported-chain registry is available through `GET /v1/chains`.
 
-`POST /v1/screening/wallet` accepts an EVM address and writes an audit record:
+Direct wallet screening is available through `POST /v1/screening/wallet`. For example:
 
 ```json
 {
@@ -90,34 +127,76 @@ Database ports are not published to the host. Only the frontend and API are boun
 }
 ```
 
-The response distinguishes `OFFICIAL_SANCTIONS_MATCH` from `NO_KNOWN_MATCH` and returns matched source, jurisdiction, entity and snapshot version when a direct match exists. `NO_KNOWN_MATCH` is not a clean-wallet conclusion. Before any sanctions snapshots are imported, the response explicitly reports zero active official snapshots and warns that the result is unverified. This phase performs exact direct-address matching only; it does not check transaction exposure, ownership, graph proximity or legal status.
+The endpoint checks the supplied EVM address against active records from enabled official sanctions sources.
 
-## Operations
+When a match is found, the response includes available source details, jurisdiction, entity information, source version, and snapshot provenance. Screening requests are also recorded in PostgreSQL.
 
-```powershell
-# View logs
-docker compose logs -f --tail=200
+The endpoint currently supports EVM addresses. It does not check transaction history, establish wallet ownership, calculate indirect exposure, or inspect graph relationships.
 
-# Stop services; persistent database volumes remain
-docker compose down
+## OFAC SDN data
 
-# WARNING: destructive — also deletes local database data
-docker compose down --volumes
-```
+ChainShield AI includes an ingestion pipeline for the OFAC Specially Designated Nationals (SDN) list.
 
-## Development checks
+The pipeline downloads the SDN XML file, verifies its SHA256 hash, parses it as a stream, extracts entity information and supported wallet identifiers, and validates the result before importing it into PostgreSQL. Imports are transactional, and snapshots are versioned and activated explicitly.
 
-Backend:
+Each snapshot retains source-version and integrity information. Screening considers only snapshots that are active and belong to enabled official sources.
+
+The current development database has an active OFAC SDN snapshot. A fresh installation must run the ingestion and activation workflow before OFAC records can be used for screening.
+
+## USDT blacklist checks
+
+These endpoints query the blacklist status exposed by the relevant Tether USDT contract. They are read-only checks and do not submit blockchain transactions.
+
+### Ethereum
+
+Endpoint: `POST /v1/screening/ethereum-usdt-freeze`
+
+The adapter uses Ethereum JSON-RPC and calls the USDT contract's `isBlackListed(address)` view function. It reads the current block number first, then performs the contract query at that block. The block number is stored with the audit record.
+
+Set `ETHEREUM_RPC_URL` to a trusted Ethereum Mainnet JSON-RPC provider. The default public endpoint may be rate-limited or unavailable.
+
+Provider and contract-call failures return HTTP 503. They are not treated as a successful clear result.
+
+### TRON
+
+Endpoint: `POST /v1/screening/tron-usdt-freeze`
+
+The adapter calls `getBlackListStatus(address)` on Tether's official TRC20 USDT contract through a TRON full-node constant-contract endpoint.
+
+Set `TRON_RPC_URL` to a trusted TRON full node or provider. `TRON_API_KEY` is optional and depends on the provider.
+
+Provider failures return HTTP 503 and are not interpreted as a clear result.
+
+These checks describe the blacklist status of USDT on the selected network only. They do not establish sanctions clearance or say anything about other assets.
+
+The TRON value stored in `supported_chains.chain_id` is an internal registry identifier, not an EVM chain ID.
+
+## Data coverage and limitations
+
+The current project does not maintain a complete historical index of blockchain transactions.
+
+Standard Ethereum JSON-RPC access does not provide complete historical address activity by itself. Historical coverage requires an indexer or a provider that explicitly supports it.
+
+Any future data connector should document its coverage, freshness, limitations, terms, and provider visibility. A full blockchain synchronization is not required for the current implementation.
+
+## Running tests
+
+From the repository root, install the backend development dependencies and run the test suite:
 
 ```powershell
 Set-Location .\backend
 python -m pip install -e ".[dev]"
 python -m pytest -q
+```
+
+Additional backend checks:
+
+```powershell
 ruff check app tests
 mypy app
 ```
 
-Frontend (after Node 22+ is installed):
+For the frontend:
 
 ```powershell
 Set-Location .\frontend
@@ -127,56 +206,66 @@ npm run typecheck
 npm run build
 ```
 
-A committed frontend npm lockfile is still a Phase 0 gate. Until it is generated and committed, the frontend's direct dependencies are exact-pinned but the transitive dependency graph is not fully reproducible.
+The frontend still needs a committed npm lockfile for fully reproducible dependency installation. Until then, the transitive dependency graph is not locked.
 
-## Repository map
+## Project structure
 
 ```text
-backend/                 FastAPI application and tests
-frontend/                Next.js application shell
-infra/scripts/            Local environment bootstrap
-infra/backup/             Backup/restore runbooks and scripts (later phase)
-docs/adr/                 Architecture decisions
-docs/security/            Threat model and security notes
-docs/progress/             Honest phase status and verification record
+backend/
+    FastAPI application
+    Domain services
+    Database layer
+    Sanctions ingestion
+    Automated tests
+
+frontend/
+    Next.js application
+
+infra/
+    Docker Compose
+    Environment initialization scripts
+
+docs/
+    Architecture decisions
+    Security documentation
+    Progress and implementation notes
 ```
 
-## Data sources and coverage
+## Security notes
 
-The Ethereum USDT issuer-status adapter uses a configured Ethereum JSON-RPC endpoint for a read-only `eth_call`; the result is pinned to and records the Ethereum block number queried. Standard JSON-RPC does not guarantee full historical address activity. Historical coverage requires an indexer or an explicitly configured provider; each connector must disclose freshness, limits, terms and provider visibility. No full-chain sync is required for the portfolio demo.
+The local development setup includes a number of basic safeguards:
 
-## Security posture
+- Application ports are bound to localhost.
+- Database services are not exposed through host-published ports.
+- Edge and data networks are separated.
+- Local secrets are generated during initialization.
+- Service resource limits are configured.
+- The API and frontend run as non-root users.
 
-The Phase 0 stack binds published ports to localhost, keeps data stores off host-published ports, separates edge and data networks, generates local secrets, caps service resources and runs the API/frontend as non-root users. These controls are an initial baseline, not a security certification or penetration test. Tenant isolation, authentication, authorization, audit immutability, dependency scanning, image scanning and backup/restore verification remain required later gates.
+These measures are a starting point for local development, not a security certification or a substitute for a security review.
+
+Authentication, authorization, tenant isolation, stronger audit protections, dependency and image scanning, and verified backup and restore procedures still need attention before production use.
 
 ## License
 
-The application license decision is pending a complete dependency and distribution review. Neo4j Community is provided as a separate container; review the exact edition/license obligations before redistributing the stack. See `THIRD_PARTY_NOTICES.md`.
+The application's license decision is still pending a full review of its dependencies and distribution requirements.
+
+Neo4j Community runs as a separate container. Review the applicable edition and license terms before redistributing the stack.
+
+See `THIRD_PARTY_NOTICES.md`.
 
 ## Roadmap
 
-1. Phase 0 — Foundation, health/readiness, Compose and CI.
-2. Phase 1 — Ethereum Mainnet direct-address screening and audit trail.
-3. Phase 2A — TRON Mainnet registry and read-only USDT blacklist-status check.
-4. Phase 2B — Ethereum Mainnet read-only USDT blacklist-status check with chain-ID verification and block-pinned audit history.
-5. Phase 3 — Official sanctions feed connectors, versioned snapshots, provenance and import validation.
-6. Phase 4 — EVM activity ingestion, transfer decoding and reorg handling.
-7. Phase 5 — Evidence-backed bounded graph investigation up to seven hops.
-8. Phase 6 — Grey findings, cases, evidence, audit and reports.
-9. Phase 7 — Identity, tenant model, RBAC and isolation tests.
-10. Phase 8 — Bridge correlation and additional EVM networks.
-11. Phase 9 — Optional read-only AI investigation assistant and production hardening.
+The next areas of work are:
 
-See `docs/progress/PHASE_STATUS.md` for implementation and test status. No feature is considered complete based on UI alone.
+1. EVM transaction ingestion, transfer decoding, and reorganization handling.
+2. Evidence-backed graph investigations with bounded traversal.
+3. Case management, evidence handling, audit history, and reporting.
+4. User identity, role-based access control, and tenant isolation.
+5. Bridge correlation and support for additional EVM networks.
+6. An optional read-only AI investigation assistant.
+7. Production hardening and operational testing.
 
+For implementation details and verification records, see `docs/progress/PHASE_STATUS.md`.
 
-## TRON USDT issuer-status check
-
-The application includes a read-only TRON mainnet check at `POST /v1/screening/tron-usdt-freeze`. It calls `getBlackListStatus(address)` on Tether's official TRC20 USDT contract through a TRON full-node constant-contract endpoint. No transaction is signed or broadcast. Set `TRON_RPC_URL` to a trusted TRON full node or provider; `TRON_API_KEY` is optional and depends on the provider. Provider failures return HTTP 503 and are never treated as a clear result. The response describes only the USDT contract's blacklist state on TRON, not sanctions status or other assets/networks.
-
-The TRON numeric value in `supported_chains.chain_id` is an internal registry identifier for compatibility with the current schema; it is not presented as an EVM chain ID.
-
-
-## Ethereum USDT issuer-status check
-
-`POST /v1/screening/ethereum-usdt-freeze` accepts `{ "address": "0x..." }` and performs a read-only Ethereum JSON-RPC `eth_call` using Tether USDT's `isBlackListed(address)` view function. The adapter first reads `eth_blockNumber`, then queries the contract at that exact block and stores the block number with the audit record. Set `ETHEREUM_RPC_URL` to a trusted Ethereum Mainnet JSON-RPC endpoint; the default is a public endpoint and may be rate-limited or unavailable. Provider or contract-call failures return HTTP 503 and are never treated as `NOT_BLACKLISTED`. This result applies only to USDT on Ethereum and is not sanctions clearance.
+A feature is considered implemented only when its backend behavior and relevant tests support it, not simply because it appears in the interface.
