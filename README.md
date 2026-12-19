@@ -48,7 +48,7 @@ The current implementation performs exact direct-address matching. Transaction e
 | Database | PostgreSQL 16 |
 | Graph database | Neo4j Community 5.26 |
 | Cache and coordination | Valkey 9 |
-| File storage | Local persistent volume |
+| File storage | Persistent Docker volume; application storage adapter planned |
 | Development environment | Docker Compose |
 
 The backend is organized as a modular monolith. Valkey and local file storage are used in the initial implementation instead of Redis and MinIO from the original architecture draft. See `docs/adr/0004-valkey-and-local-file-storage.md`.
@@ -200,13 +200,13 @@ For the frontend:
 
 ```powershell
 Set-Location .\frontend
-npm install
+npm ci
 npm run lint
 npm run typecheck
 npm run build
 ```
 
-The frontend still needs a committed npm lockfile for fully reproducible dependency installation. Until then, the transitive dependency graph is not locked.
+The frontend lockfile is committed. Use `npm ci` instead of `npm install` when you want to install the exact dependency versions recorded in the repository.
 
 ## Project structure
 
