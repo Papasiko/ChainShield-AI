@@ -1,35 +1,39 @@
-# ChainShield AI Architecture (Phase 1 baseline)
+# Architecture and Current Implementation
 
 ## Architecture style
 
-The MVP uses a modular monolith for the HTTP API and independently deployable workers for asynchronous ingestion and investigation. Module boundaries are enforced in code; separate microservices are not introduced before operational evidence requires them.
+The API is a modular FastAPI application. Domain boundaries are kept inside the codebase so the project can stay straightforward to run and test. Separate worker processes can be introduced when background ingestion or investigation jobs need them; they are not part of the current runtime.
 
 ## Runtime services
 
-| Service | Responsibility | Phase 1 status |
+| Service | Current role | Implementation status |
 |---|---|---|
-| Next.js frontend | Dark Enterprise operator workspace | Overview and direct wallet screening form implemented |
-| FastAPI API | HTTP API, system health/readiness and screening | Chain registry and exact direct-address screening endpoints implemented |
-| PostgreSQL | Screening audit history, source snapshots, sanctioned entities and address identifiers | Initial screening schema and Ethereum Mainnet seed implemented; no official source records loaded |
-| Neo4j Community | Rebuildable graph projection | Container defined; projection not yet implemented |
-| Valkey | Cache, task broker, distributed locks | Container defined; queue integration not yet implemented |
-| Local file storage | Evidence and export files behind an adapter | Decision recorded; adapter not yet implemented |
+| Next.js frontend | Local operator workspace for wallet screening and USDT issuer-status checks | Implemented |
+| FastAPI API | Health/readiness, chain registry, direct wallet screening, and Ethereum/TRON USDT checks | Implemented |
+| PostgreSQL | Sanctions sources and snapshots, entities, wallet identifiers, and screening audit records | Implemented for current screening workflows |
+| Neo4j Community | Intended graph projection store | Container is available; graph projection and traversal are not implemented |
+| Valkey | Intended cache and task-broker backend | Container is available; queue integration is not implemented |
+| Local file storage | Planned storage for evidence and exports | Architecture decision is recorded; application adapter is not implemented |
+
+The enabled-chain registry includes Ethereum Mainnet and TRON Mainnet. Direct wallet screening currently accepts EVM addresses; the TRON integration is limited to the separate USDT contract blacklist check.
 
 ## Data ownership
 
-- PostgreSQL is the system of record for business and tenant data.
-- Neo4j is a derived graph projection. It must be rebuildable from authoritative records and source evidence.
-- Valkey is ephemeral/operational state, never the authority for sanctions decisions or case evidence.
-- Files are stored through a storage interface; file metadata, hash, tenant scope and provenance belong in PostgreSQL.
+- PostgreSQL is the source of truth for the sanctions data and screening records currently implemented.
+- Neo4j is reserved for a derived graph projection. It must be rebuildable from authoritative records and source evidence if that feature is added.
+- Valkey is intended for operational state such as caching and task coordination. It is not a source of sanctions evidence.
+- Evidence and export files are intended to use a storage interface. Their metadata, hashes, scope, and provenance should remain in PostgreSQL.
 
 ## Network boundaries
 
-The frontend and API share the `edge` network. The API and data stores share the `data` network. The data network is internal and only the API joins it. Only the frontend and API publish loopback-bound host ports. Database ports are not published.
+The frontend and API share the edge network. The API and data stores share the internal data network. Only the frontend and API publish loopback-bound host ports by default; database ports are not published to the host.
 
 ## Trust and decision boundaries
 
-Sanctions matching and risk rules are deterministic and source-backed. AI, if added in a later phase, may summarize evidence but cannot create authoritative matches, decide legal status, or trigger enforcement actions.
+Sanctions matching is deterministic and tied to imported source records. A direct match is not, by itself, a legal decision. A no-match result only describes the active data checked by the current instance. The USDT checks report the status returned by the relevant token contract; they are separate from sanctions screening.
 
-## Resource budget
+AI may be considered later for summarizing evidence, but it must not create authoritative matches, determine legal status, or trigger enforcement actions.
 
-The Compose defaults target a developer workstation with 16 GB RAM. Neo4j is intentionally memory-capped. These are local development limits, not production capacity claims.
+## Local resource target
+
+The Docker Compose defaults are intended for a developer workstation, with 16 GB of RAM as a practical starting point. Neo4j is memory-capped. These settings are local-development defaults, not production capacity claims.
