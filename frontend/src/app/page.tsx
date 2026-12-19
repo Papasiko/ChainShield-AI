@@ -17,7 +17,7 @@ const navigation = [
 const systemCards = [
   { label: "Wallet screening", value: "Available", note: "Ethereum · direct address", icon: "⌕" },
   { label: "Open investigations", value: "—", note: "Graph investigation not implemented", icon: "◎" },
-  { label: "Sanctions snapshots", value: "0", note: "No official feeds imported", icon: "▤" },
+  { label: "Sanctions data", value: "Instance-based", note: "Coverage is shown with each screening result", icon: "▤" },
   { label: "Review queue", value: "—", note: "Case workflow not implemented", icon: "◇" },
 ];
 
@@ -76,7 +76,7 @@ export default function Home() {
 
           <section className="notice-panel" aria-label="Screening status">
             <div className="notice-icon">◈</div>
-            <div className="notice-copy"><strong>Screening engine foundation</strong><p>Ethereum direct-address screening plus Ethereum and TRON USDT issuer-status checks are enabled. Official sanctions feeds have not been imported; graph exposure and investigations are not available yet.</p></div>
+            <div className="notice-copy"><strong>Screening engine foundation</strong><p>Ethereum direct-address screening plus Ethereum and TRON USDT issuer-status checks are enabled. The OFAC SDN import workflow is available. Screening coverage depends on the official snapshots imported and activated in this instance. Graph exposure and investigations are not implemented yet.</p></div>
             <span className="notice-tag">PHASE 2B</span>
           </section>
 
@@ -106,7 +106,7 @@ export default function Home() {
             </article>
           </section>
 
-          <footer className="footer"><span>CHAINSHIELD AI <b>·</b> LOCAL-FIRST INVESTIGATION PLATFORM</span><span>SANCTIONS FEEDS: NONE LOADED <b>·</b> BUILD 0.4.0</span></footer>
+          <footer className="footer"><span>CHAINSHIELD AI <b>·</b> LOCAL-FIRST INVESTIGATION PLATFORM</span><span>OFAC SDN DATA: INSTANCE-DEPENDENT <b>·</b> BUILD 0.4.0</span></footer>
         </div>
       </section>
     </main>
