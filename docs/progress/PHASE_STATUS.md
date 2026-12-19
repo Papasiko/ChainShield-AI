@@ -1,67 +1,129 @@
-# ChainShield AI — Phase Status
+# ChainShield AI — Implementation Status
 
-Last updated: 2026-12-11
+Last updated: 2026-12-19
 
-## Phase 0 — Foundation
+This file records what is implemented and verified in the current project. The PRD describes the broader product direction; it should not be read as a claim that every planned capability is already available.
 
-Status: **Implemented on the user's Windows/Docker environment**
+## Phase 0 — Project foundation
 
-- FastAPI health/readiness endpoints.
-- PostgreSQL, Neo4j and Valkey Compose services with health checks and persistent volumes.
-- Next.js operator shell.
-- Local secret bootstrap, loopback-only published ports, resource limits and baseline hardening.
-- User verified `/system/health`, `/system/ready` and frontend HTTP 200 on the local machine.
+Status: **Implemented**
 
-## Phase 1 — Direct wallet screening foundation
+- FastAPI application with health and readiness endpoints.
+- Docker Compose environment with PostgreSQL, Neo4j, and Valkey.
+- Next.js frontend shell.
+- Persistent database volumes, service health checks, resource limits, and loopback-bound application ports.
+- Local environment initialization and secret generation.
+- The user verified the local services and frontend on the Windows/Docker installation.
 
-Status: **Implemented in source; awaiting user's Docker rebuild and integration verification**
+## Phase 1 — Direct wallet screening
 
-- PostgreSQL schema for supported chains, sanctions sources, versioned snapshots, sanctioned entities, sanctioned wallet addresses and screening audit history. Schema bootstrap is idempotent and seeds Ethereum Mainnet (chain ID 1).
-- `GET /v1/chains`.
-- `POST /v1/screening/wallet` validates EVM address syntax, performs case-insensitive exact direct-address lookup against active official snapshots, and records each completed screening.
-- Results retain source/jurisdiction/entity/snapshot provenance for matches and record the precise active official Snapshot IDs used during each screening, including no-match outcomes.
-- When no active official snapshots exist, the API explicitly marks `NO_KNOWN_MATCH` as unverified. It never describes the wallet as clean.
-- Dashboard form wired to the API.
-- Backend unit tests: **13 passed** in the assistant's build environment.
+Status: **Implemented**
 
-### Not implemented in Phase 1
+- Supported-chain registry includes Ethereum Mainnet and TRON Mainnet.
+- `GET /v1/chains` returns the enabled chain registry.
+- `POST /v1/screening/wallet` validates EVM addresses and checks for exact direct-address matches in active official sanctions snapshots.
+- Screening responses retain source, jurisdiction, entity, and snapshot provenance when a match is found.
+- The API records screening activity in PostgreSQL.
+- A no-match result is not described as proof that an address is safe. When no active official snapshots are available, the API reports that limitation.
 
-- No official sanctions data has been imported. No production source feed is connected.
-- No EVM transaction ingestion, balance/flow analysis, graph exposure, hop traversal, bridge correlation, case management, identity/RBAC or automatic enforcement.
-- `NO_KNOWN_MATCH` does not mean low risk or clean. The exact matching logic is only as complete as imported official snapshots.
+The current wallet-screening implementation performs exact address matching. It does not analyze transaction history, indirect exposure, wallet ownership, or graph relationships.
 
-### Verification limitations
+## Phase 2A — TRON USDT blacklist check
 
-- Backend unit tests and Python bytecode compilation ran in the build environment.
-- Docker image rebuild, real PostgreSQL schema application and API/UI end-to-end testing must be confirmed on the user's machine.
-- Frontend npm lint/typecheck/build have not been run in this build environment.
-- No external sanctions source data has been fetched or imported.
+Status: **Implemented**
 
-## Phase 1 acceptance note
+- TRON Mainnet registry entry and address validation.
+- Read-only call to Tether's TRC20 USDT blacklist-status function.
+- Configurable TRON full-node endpoint and optional provider API key.
+- Explicit provider/contract error handling; a failed request is not treated as a clear result.
+- PostgreSQL audit history and a separate frontend panel.
 
-The user previously verified the Phase 1 and Phase 2A endpoints on the local Windows/Docker installation. The current acceptance gate is the Phase 2B rebuild and live Ethereum RPC/database/UI verification described below.
+This check reports the USDT contract's blacklist status on TRON only. It is not a sanctions screening result.
 
+## Phase 2B — Ethereum USDT blacklist check
 
-## Phase 2A — TRON USDT issuer-status adapter (0.3.0)
+Status: **Implemented**
 
-Implemented: TRON mainnet registry entry, Base58Check mainnet address validation, read-only `getBlackListStatus(address)` call against Tether's official TRC20 USDT contract, optional provider API key, bounded RPC timeout, explicit 503 on provider/contract errors, and PostgreSQL audit history. The dashboard now has a separate TRON USDT status panel. This check is not sanctions screening and says nothing about other assets or networks.
+- Read-only Ethereum JSON-RPC adapter for Tether USDT's `isBlackListed(address)` function.
+- Ethereum Mainnet chain-ID verification.
+- Block-pinned contract query and storage of the queried block number in the audit record.
+- Configurable RPC endpoint and timeout.
+- Explicit HTTP 503 handling for provider, JSON-RPC, and contract-call failures.
+- Separate frontend panel and OpenAPI route.
 
-Not yet implemented: Ethereum USDT blacklist adapter, official sanctions feed ingestion, transaction exposure, graph analysis, or investigations.
+The result applies only to USDT on Ethereum. It is not sanctions clearance and does not describe other assets or networks. The default public RPC endpoint may be rate-limited or unavailable; configure `ETHEREUM_RPC_URL` when needed.
 
+## Phase 3 — OFAC SDN ingestion and direct matching
 
-## Phase 2B — Ethereum USDT issuer-status adapter (0.4.0)
+Status: **Implemented and exercised against the local development database**
 
-Implemented in source: Ethereum Mainnet read-only JSON-RPC adapter for Tether USDT `isBlackListed(address)`, EVM address validation, block-pinned `eth_call`, Ethereum Mainnet `eth_chainId` verification, configurable RPC URL/timeout, explicit HTTP 503 on provider/JSON-RPC/contract-result errors, PostgreSQL audit history including the queried block number, separate dashboard panel, and OpenAPI contract. No transaction is created, signed or broadcast.
+The OFAC SDN pipeline includes:
 
-The adapter uses Tether's published Ethereum USDT contract address. The returned status applies only to USDT on Ethereum; it is not sanctions clearance and does not describe TRON or other assets/networks. The default public RPC endpoint can be rate-limited or unreachable; configure `ETHEREUM_RPC_URL` to a trusted provider when needed.
+- Downloading the official SDN XML source.
+- SHA256 integrity verification.
+- Streaming XML parsing.
+- Extraction of entities and supported wallet identifiers.
+- Dry-run validation before import.
+- Transactional import into PostgreSQL.
+- Versioned snapshots with explicit activation.
+- Source and snapshot provenance available to direct wallet screening.
 
-### Verification
+### Verified development snapshot
 
-- Backend unit tests: **26 passed** in the assistant's build environment (including the prior project tests and five Ethereum tests).
-- The Ethereum contract call is mocked in unit tests. A live Ethereum RPC call, Docker rebuild, actual PostgreSQL schema migration and frontend end-to-end interaction still require verification on the user's Windows/Docker environment.
-- The schema change is additive and idempotent: `block_number BIGINT` is added to the existing `usdt_freeze_checks` table; existing TRON rows remain intact and the TRON insert does not require a block number.
+The local development database was populated and checked after activation:
 
+| Item | Verified value |
+|---|---:|
+| Source | OFAC SDN |
+| Publication date | 2026-12-18 |
+| Records imported | 19,635 |
+| Ethereum wallet identifiers | 124 |
+| Snapshot | 1 |
+| Snapshot status | ACTIVE |
 
-### Current acceptance gate
+The imported snapshot is present in the current development database. It is not bundled into a fresh clone or a newly created database. A new installation must run the ingestion and activation workflow before OFAC records are available for screening.
 
-On the user's Windows/Docker environment: install the Phase 2B source package, rebuild the API/frontend, confirm the new OpenAPI route and additive PostgreSQL column, then perform one real read-only Ethereum RPC check. Confirm that the returned `block_number` is present and the audit row is written. The public endpoint default may be unavailable from some networks; configure a trusted `ETHEREUM_RPC_URL` if needed.
+### Screening checks
+
+- A known address in the imported snapshot returned `OFFICIAL_SANCTIONS_MATCH` with source and entity provenance.
+- An address with no direct match returned `NO_KNOWN_MATCH`; the response did not claim that the address was safe.
+- These checks validate direct address matching only. They do not establish ownership or indirect exposure.
+
+## Test status
+
+The full backend test suite was run after the OFAC ingestion work:
+
+**98 tests passed.**
+
+This is a backend test result. It does not imply that every frontend workflow, external provider, deployment configuration, or production security control has been independently tested.
+
+## Not implemented yet
+
+The following capabilities remain part of the broader product plan and are not implemented in the current release:
+
+- EVM block, transaction, receipt, and token-transfer ingestion.
+- Historical transaction exposure analysis.
+- Neo4j address/transaction graph projection and multi-hop traversal.
+- Bridge and cross-chain transaction correlation.
+- Risk scoring, confidence calibration, and grey-zone investigation workflows.
+- Case management, evidence review, and report generation.
+- User authentication, organization management, tenant isolation, and full RBAC.
+- Automated sanctions-feed scheduling, diff review, and stale-source alerting.
+- AI-assisted investigations.
+
+## Verification notes and limitations
+
+- The 98-test result covers the backend automated test suite.
+- A successful unit test does not replace a live check against an external RPC or sanctions provider.
+- The active OFAC snapshot described above is in the current local development database; it is not part of the repository.
+- The current screening endpoint checks exact supported address identifiers. It does not infer that an address belongs to a listed person or entity.
+- The Ethereum and TRON USDT checks are issuer-contract status checks, not sanctions checks.
+- Production use still requires a separate security review, authentication and authorization work, tenant-isolation tests, operational monitoring, and verified backup/restore procedures.
+
+## Next implementation priorities
+
+1. Add reliable EVM transaction ingestion with block-hash tracking and reorganization handling.
+2. Decode and store supported native and ERC-20 transfers.
+3. Build a bounded, evidence-backed graph investigation layer.
+4. Add human-reviewed findings and case workflows.
+5. Implement identity, authorization, and tenant isolation before any multi-organization deployment.
