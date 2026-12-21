@@ -135,13 +135,57 @@ The endpoint currently supports EVM addresses. It does not check transaction his
 
 ## OFAC SDN data
 
-ChainShield AI includes an ingestion pipeline for the OFAC Specially Designated Nationals (SDN) list.
+ChainShield AI does not bundle sanctions records with a fresh installation. Each installation must download and import the official OFAC SDN publication before sanctions screening can use those records.
 
-The pipeline downloads the SDN XML file, verifies its SHA256 hash, parses it as a stream, extracts entity information and supported wallet identifiers, and validates the result before importing it into PostgreSQL. Imports are transactional, and snapshots are versioned and activated explicitly.
+The importer downloads the official SDN XML file, verifies its SHA256 hash, validates the publication, and imports the records into PostgreSQL. Each import creates a versioned snapshot. Only an activated snapshot is used for screening.
 
-Each snapshot retains source-version and integrity information. Screening considers only snapshots that are active and belong to enabled official sources.
+### Requirements
 
-The current development database has an active OFAC SDN snapshot. A fresh installation must run the ingestion and activation workflow before OFAC records can be used for screening.
+- Docker Compose services must be running.
+- The API container must be built from the current repository version.
+- The API container must have internet access to download the official OFAC publication.
+
+### Windows PowerShell
+
+Run these commands from the repository root.
+
+First, validate the downloaded publication without changing the database:
+
+```powershell
+docker compose exec api python -m app.scripts.import_ofac --dry-run
+```
+
+Review the validation report. If validation succeeds, import the records and activate the snapshot:
+
+```powershell
+docker compose exec api python -m app.scripts.import_ofac --activate
+```
+
+### Linux and macOS
+
+Run the equivalent commands from the repository root:
+
+```bash
+docker compose exec api python -m app.scripts.import_ofac --dry-run
+```
+
+After successful validation:
+
+```bash
+docker compose exec api python -m app.scripts.import_ofac --activate
+```
+
+### Import behavior
+
+- `--dry-run` downloads and validates the publication without making database changes.
+- Running the command without options downloads, validates, and stages a snapshot without activating it.
+- `--activate` downloads and validates the publication, stages the snapshot, and activates it after a successful import.
+
+The command reports the snapshot ID, status, publication version, record count, and supported wallet identifier counts.
+
+A successful activation makes the imported snapshot available to the wallet screening service. Importing a newer publication creates a new versioned snapshot; the previous active snapshot is retained according to the importer's snapshot lifecycle.
+
+If the download, integrity check, validation, or database import fails, review the reported error before retrying. Do not treat a failed import as a successful sanctions-data update.
 
 ## USDT blacklist checks
 
