@@ -22,7 +22,7 @@ The current implementation includes:
 - PostgreSQL audit records for screening requests.
 - A local development environment managed with Docker Compose.
 
-The development database currently contains an active OFAC SDN snapshot with 19,635 records and 124 Ethereum wallet addresses.
+The development database currently contains an active OFAC SDN snapshot with 19,635 records and 124 Ethereum wallet-identifier records representing 123 unique normalized addresses.
 
 That snapshot is data in the current development database; it is not bundled into a fresh installation. A new database needs to go through the OFAC ingestion and activation workflow before sanctions records are available for screening.
 
@@ -47,11 +47,11 @@ The current implementation performs exact direct-address matching. Transaction e
 | Backend | Python 3.12, FastAPI |
 | Database | PostgreSQL 16 |
 | Graph database | Neo4j Community 5.26 |
-| Cache and coordination | Valkey 9 |
-| File storage | Persistent Docker volume; application storage adapter planned |
+| Cache and coordination | Valkey 9 (service available; application queue integration is not implemented) |
+| File storage | Not implemented; evidence and export storage remain planned |
 | Development environment | Docker Compose |
 
-The backend is organized as a modular monolith. Valkey and local file storage are used in the initial implementation instead of Redis and MinIO from the original architecture draft. See `docs/adr/0004-valkey-and-local-file-storage.md`.
+The backend is organized as a modular monolith. Valkey is deployed as a service, but application-level queue integration remains planned. A local file-storage adapter is also planned and is not part of the current runtime. See `docs/adr/0004-valkey-and-local-file-storage.md`.
 
 ## Requirements
 

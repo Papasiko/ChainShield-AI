@@ -1,6 +1,6 @@
 # ChainShield AI — Implementation Status
 
-Last updated: 2026-12-19
+Last updated: 2026-12-24
 
 This file records what is implemented and verified in the current project. The PRD describes the broader product direction; it should not be read as a claim that every planned capability is already available.
 
@@ -13,7 +13,7 @@ Status: **Implemented**
 - Next.js frontend shell.
 - Persistent database volumes, service health checks, resource limits, and loopback-bound application ports.
 - Local environment initialization and secret generation.
-- The user verified the local services and frontend on the Windows/Docker installation.
+- The local Windows/Docker installation has been verified with all five services healthy and the API readiness check passing.
 
 ## Phase 1 — Direct wallet screening
 
@@ -38,7 +38,7 @@ Status: **Implemented**
 - Explicit provider/contract error handling; a failed request is not treated as a clear result.
 - PostgreSQL audit history and a separate frontend panel.
 
-This check reports the USDT contract's blacklist status on TRON only. It is not a sanctions screening result.
+This check reports the USDT contract's blacklist status on TRON only. It is not a sanctions-screening result.
 
 ## Phase 2B — Ethereum USDT blacklist check
 
@@ -77,7 +77,8 @@ The local development database was populated and checked after activation:
 | Source | OFAC SDN |
 | Publication date | 2026-12-18 |
 | Records imported | 19,635 |
-| Ethereum wallet identifiers | 124 |
+| Ethereum wallet-identifier records | 124 |
+| Unique normalized Ethereum addresses | 123 |
 | Snapshot | 1 |
 | Snapshot status | ACTIVE |
 
@@ -86,16 +87,27 @@ The imported snapshot is present in the current development database. It is not 
 ### Screening checks
 
 - A known address in the imported snapshot returned `OFFICIAL_SANCTIONS_MATCH` with source and entity provenance.
+- One shared address linked to two distinct OFAC entities returned both matched records from the API.
 - An address with no direct match returned `NO_KNOWN_MATCH`; the response did not claim that the address was safe.
+- A TRON chain identifier was rejected by the EVM-only wallet-screening endpoint.
 - These checks validate direct address matching only. They do not establish ownership or indirect exposure.
 
-## Test status
+## Verification on 2026-12-24
 
-The full backend test suite was run after the OFAC ingestion work:
+The following checks were run on the local Windows/Docker development environment:
 
-**98 tests passed.**
+| Check | Result |
+|---|---|
+| Backend automated test suite | 98 passed |
+| Frontend ESLint | Passed |
+| Frontend TypeScript check | Passed |
+| Frontend production build | Passed |
+| Docker Compose services | 5 of 5 healthy |
+| API readiness | Ready; PostgreSQL, Neo4j, and Valkey checks all passed |
 
-This is a backend test result. It does not imply that every frontend workflow, external provider, deployment configuration, or production security control has been independently tested.
+The manual API checks confirmed a direct OFAC match (including both records for the shared address), a `NO_KNOWN_MATCH` response for an address with no match in the active snapshot, and rejection of a TRON chain identifier by the EVM wallet-screening endpoint.
+
+These results describe the tested local development setup. They are not a production deployment, penetration test, or verification of every external provider and feature.
 
 ## Not implemented yet
 
@@ -110,6 +122,8 @@ The following capabilities remain part of the broader product plan and are not i
 - User authentication, organization management, tenant isolation, and full RBAC.
 - Automated sanctions-feed scheduling, diff review, and stale-source alerting.
 - AI-assisted investigations.
+- Application-level queue integration for Valkey.
+- A local file-storage adapter for evidence and exports.
 
 ## Verification notes and limitations
 
@@ -118,6 +132,7 @@ The following capabilities remain part of the broader product plan and are not i
 - The active OFAC snapshot described above is in the current local development database; it is not part of the repository.
 - The current screening endpoint checks exact supported address identifiers. It does not infer that an address belongs to a listed person or entity.
 - The Ethereum and TRON USDT checks are issuer-contract status checks, not sanctions checks.
+- Graph exposure was not checked by the wallet-screening endpoint.
 - Production use still requires a separate security review, authentication and authorization work, tenant-isolation tests, operational monitoring, and verified backup/restore procedures.
 
 ## Next implementation priorities
