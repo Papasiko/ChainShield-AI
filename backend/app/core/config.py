@@ -41,6 +41,7 @@ class Settings(BaseSettings):
     ethereum_ingestion_start_block: int | None = Field(default=None, ge=0)
     ethereum_ingestion_poll_seconds: float = Field(default=5.0, gt=0)
     ethereum_ingestion_confirmations: int = Field(default=12, ge=1)
+    ethereum_ingestion_max_reorg_depth: int = Field(default=64, ge=1)
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 

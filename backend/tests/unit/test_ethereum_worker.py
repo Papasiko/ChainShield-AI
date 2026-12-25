@@ -1,10 +1,15 @@
-﻿import asyncio
+import asyncio
+
+import pytest
+from pydantic import ValidationError
 
 from app.core.config import Settings
 from app.ingesters import ethereum_worker
 from app.ingesters.ethereum_block_ingester import (
     BlockIngestionResult,
     EthereumReorgDetected,
+    EthereumReorgRecoveryError,
+    ReorgRecoveryResult,
 )
 from app.ingesters.ethereum_rpc import EthereumBlock, EthereumRpcError
 
@@ -87,11 +92,7 @@ def test_worker_starts_from_configured_block_and_respects_confirmations(monkeypa
         processed.append(number)
         return make_result(number)
 
-    monkeypatch.setattr(
-        ethereum_worker,
-        "ingest_ethereum_block",
-        fake_ingest,
-    )
+    monkeypatch.setattr(ethereum_worker, "ingest_ethereum_block", fake_ingest)
 
     asyncio.run(
         ethereum_worker.run_ethereum_ingestion_worker(
@@ -119,11 +120,7 @@ def test_worker_resumes_after_latest_stored_block(monkeypatch):
         processed.append(number)
         return make_result(number)
 
-    monkeypatch.setattr(
-        ethereum_worker,
-        "ingest_ethereum_block",
-        fake_ingest,
-    )
+    monkeypatch.setattr(ethereum_worker, "ingest_ethereum_block", fake_ingest)
 
     asyncio.run(
         ethereum_worker.run_ethereum_ingestion_worker(
@@ -151,11 +148,7 @@ def test_worker_waits_when_start_block_is_not_configured(monkeypatch):
         event.set()
         return True
 
-    monkeypatch.setattr(
-        ethereum_worker,
-        "ingest_ethereum_block",
-        fake_ingest,
-    )
+    monkeypatch.setattr(ethereum_worker, "ingest_ethereum_block", fake_ingest)
     monkeypatch.setattr(ethereum_worker, "_wait_or_stop", fake_wait)
 
     asyncio.run(
@@ -169,22 +162,29 @@ def test_worker_waits_when_start_block_is_not_configured(monkeypatch):
     assert processed == []
 
 
-def test_worker_stops_on_reorganization(monkeypatch):
+def test_worker_recovers_after_reorganization(monkeypatch):
     stop_event = asyncio.Event()
     pool = FakePool(latest_block=99)
     attempts = []
+    recoveries = []
 
     monkeypatch.setattr(ethereum_worker, "EthereumRpcClient", FakeClient)
+    stop_on_wait(monkeypatch)
 
     async def fake_ingest(pool, client, number):
         attempts.append(number)
         raise EthereumReorgDetected("test reorganization")
 
-    monkeypatch.setattr(
-        ethereum_worker,
-        "ingest_ethereum_block",
-        fake_ingest,
-    )
+    async def fake_recover(pool, client, target_block_number, max_reorg_depth):
+        recoveries.append((target_block_number, max_reorg_depth))
+        return ReorgRecoveryResult(
+            common_ancestor=98,
+            removed_blocks=1,
+            inserted_blocks=6,
+        )
+
+    monkeypatch.setattr(ethereum_worker, "ingest_ethereum_block", fake_ingest)
+    monkeypatch.setattr(ethereum_worker, "recover_ethereum_reorg", fake_recover)
 
     asyncio.run(
         ethereum_worker.run_ethereum_ingestion_worker(
@@ -195,6 +195,42 @@ def test_worker_stops_on_reorganization(monkeypatch):
     )
 
     assert attempts == [100]
+    assert recoveries == [(104, 64)]
+
+
+def test_worker_stops_when_reorganization_cannot_be_recovered(monkeypatch):
+    stop_event = asyncio.Event()
+    pool = FakePool(latest_block=99)
+    attempts = []
+    waits = []
+
+    monkeypatch.setattr(ethereum_worker, "EthereumRpcClient", FakeClient)
+
+    async def fake_ingest(pool, client, number):
+        attempts.append(number)
+        raise EthereumReorgDetected("test reorganization")
+
+    async def fake_recover(*args, **kwargs):
+        raise EthereumReorgRecoveryError("no common ancestor")
+
+    async def fake_wait(event, seconds):
+        waits.append(seconds)
+        return False
+
+    monkeypatch.setattr(ethereum_worker, "ingest_ethereum_block", fake_ingest)
+    monkeypatch.setattr(ethereum_worker, "recover_ethereum_reorg", fake_recover)
+    monkeypatch.setattr(ethereum_worker, "_wait_or_stop", fake_wait)
+
+    asyncio.run(
+        ethereum_worker.run_ethereum_ingestion_worker(
+            pool,
+            make_settings(ethereum_ingestion_confirmations=1),
+            stop_event,
+        )
+    )
+
+    assert attempts == [100]
+    assert waits == []
 
 
 def test_worker_retries_after_rpc_error(monkeypatch):
@@ -206,11 +242,7 @@ def test_worker_retries_after_rpc_error(monkeypatch):
         def get_block_number(self):
             raise EthereumRpcError("temporary RPC failure")
 
-    monkeypatch.setattr(
-        ethereum_worker,
-        "EthereumRpcClient",
-        FailingClient,
-    )
+    monkeypatch.setattr(ethereum_worker, "EthereumRpcClient", FailingClient)
 
     async def fake_wait(event, seconds):
         waits.append(seconds)
@@ -223,6 +255,87 @@ def test_worker_retries_after_rpc_error(monkeypatch):
         ethereum_worker.run_ethereum_ingestion_worker(
             pool,
             make_settings(),
+            stop_event,
+        )
+    )
+
+    assert waits == [0.01]
+
+
+def test_worker_retries_when_rpc_fails_during_recovery(monkeypatch):
+    stop_event = asyncio.Event()
+    pool = FakePool(latest_block=99)
+    waits = []
+
+    monkeypatch.setattr(ethereum_worker, "EthereumRpcClient", FakeClient)
+
+    async def fake_ingest(pool, client, number):
+        raise EthereumReorgDetected("test reorganization")
+
+    async def fake_recover(*args, **kwargs):
+        raise EthereumRpcError("temporary recovery RPC failure")
+
+    async def fake_wait(event, seconds):
+        waits.append(seconds)
+        event.set()
+        return True
+
+    monkeypatch.setattr(ethereum_worker, "ingest_ethereum_block", fake_ingest)
+    monkeypatch.setattr(ethereum_worker, "recover_ethereum_reorg", fake_recover)
+    monkeypatch.setattr(ethereum_worker, "_wait_or_stop", fake_wait)
+
+    asyncio.run(
+        ethereum_worker.run_ethereum_ingestion_worker(
+            pool,
+            make_settings(ethereum_ingestion_confirmations=1),
+            stop_event,
+        )
+    )
+
+    assert waits == [0.01]
+
+
+def test_reorg_depth_defaults_to_64():
+    settings = Settings(_env_file=None, app_env="test")
+
+    assert settings.ethereum_ingestion_max_reorg_depth == 64
+
+
+def test_reorg_depth_must_be_at_least_one():
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            app_env="test",
+            ethereum_ingestion_max_reorg_depth=0,
+        )
+
+
+def test_worker_retries_after_unexpected_recovery_error(monkeypatch):
+    stop_event = asyncio.Event()
+    pool = FakePool(latest_block=99)
+    waits = []
+
+    monkeypatch.setattr(ethereum_worker, "EthereumRpcClient", FakeClient)
+
+    async def fake_ingest(pool, client, number):
+        raise EthereumReorgDetected("test reorganization")
+
+    async def fake_recover(*args, **kwargs):
+        raise RuntimeError("simulated database failure")
+
+    async def fake_wait(event, seconds):
+        waits.append(seconds)
+        event.set()
+        return True
+
+    monkeypatch.setattr(ethereum_worker, "ingest_ethereum_block", fake_ingest)
+    monkeypatch.setattr(ethereum_worker, "recover_ethereum_reorg", fake_recover)
+    monkeypatch.setattr(ethereum_worker, "_wait_or_stop", fake_wait)
+
+    asyncio.run(
+        ethereum_worker.run_ethereum_ingestion_worker(
+            pool,
+            make_settings(ethereum_ingestion_confirmations=1),
             stop_event,
         )
     )

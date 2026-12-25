@@ -1,4 +1,4 @@
-﻿"""Background worker for Ethereum Mainnet block ingestion."""
+"""Background worker for Ethereum Mainnet block ingestion."""
 
 from __future__ import annotations
 
@@ -11,7 +11,9 @@ from app.ingesters.ethereum_block_ingester import (
     ETHEREUM_MAINNET_CHAIN_ID,
     EthereumBlockIngestionError,
     EthereumReorgDetected,
+    EthereumReorgRecoveryError,
     ingest_ethereum_block,
+    recover_ethereum_reorg,
 )
 from app.ingesters.ethereum_rpc import EthereumRpcClient, EthereumRpcError
 
@@ -99,11 +101,42 @@ async def run_ethereum_ingestion_worker(
                 next_block += 1
 
         except EthereumReorgDetected:
-            logger.exception(
-                "Ethereum ingestion stopped because a chain reorganization "
-                "was detected. Manual recovery is required."
+            logger.warning(
+                "Ethereum chain reorganization detected. "
+                "Attempting bounded recovery."
             )
-            return
+
+            try:
+                result = await recover_ethereum_reorg(
+                    pool,
+                    client,
+                    target_block_number=safe_head,
+                    max_reorg_depth=settings.ethereum_ingestion_max_reorg_depth,
+                )
+                logger.warning(
+                    "Ethereum reorganization recovered: ancestor=%s, "
+                    "removed=%s, inserted=%s",
+                    result.common_ancestor,
+                    result.removed_blocks,
+                    result.inserted_blocks,
+                )
+            except EthereumReorgRecoveryError:
+                logger.exception(
+                    "Ethereum reorganization could not be recovered safely. "
+                    "Manual intervention is required."
+                )
+                return
+            except EthereumRpcError:
+                logger.exception(
+                    "RPC failure during Ethereum reorganization recovery. Retrying."
+                )
+            except asyncio.CancelledError:
+                logger.info("Ethereum ingestion worker was cancelled during recovery.")
+                raise
+            except Exception:
+                logger.exception(
+                    "Unexpected Ethereum reorganization recovery error. Retrying."
+                )
 
         except EthereumBlockIngestionError:
             logger.exception(
