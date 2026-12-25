@@ -12,7 +12,7 @@ RUN groupadd --system --gid 10001 app && \
 
 COPY pyproject.toml README.md ./
 COPY app ./app
-RUN python -m pip install --no-cache-dir .
+RUN python -m pip install --no-cache-dir --default-timeout=120 --retries=10 .
 
 USER 10001:10001
 EXPOSE 8000

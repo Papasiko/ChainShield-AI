@@ -127,12 +127,27 @@ ON CONFLICT (chain_id) DO UPDATE SET
     is_enabled = TRUE,
     updated_at = NOW();
 
+
+CREATE TABLE IF NOT EXISTS evm_blocks (
+    chain_id BIGINT NOT NULL REFERENCES supported_chains(chain_id),
+    block_number BIGINT NOT NULL CHECK (block_number >= 0),
+    block_hash TEXT NOT NULL CHECK (block_hash ~ '^0x[0-9a-f]{64}$'),
+    parent_hash TEXT NOT NULL CHECK (parent_hash ~ '^0x[0-9a-f]{64}$'),
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (chain_id, block_number),
+    UNIQUE (chain_id, block_hash)
+);
+
+CREATE INDEX IF NOT EXISTS ix_evm_blocks_parent_hash
+    ON evm_blocks (chain_id, parent_hash);
+
 INSERT INTO schema_migrations (version) VALUES
 ('0001_wallet_screening'),
 ('0002_screening_coverage'),
 ('0003_tron_usdt_freeze_check'),
 ('0004_ethereum_usdt_freeze_check'),
-('0005_ofac_wallet_address_count')
+('0005_ofac_wallet_address_count'),
+('0006_evm_block_ingestion')
 ON CONFLICT (version) DO NOTHING;
 """
 
