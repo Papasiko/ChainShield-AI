@@ -127,3 +127,65 @@ def test_get_block_rejects_mismatched_number(monkeypatch):
 
     with pytest.raises(ethereum_rpc.EthereumRpcError, match="different block number"):
         client.get_block(16)
+
+def test_get_block_number_returns_validated_mainnet_height(monkeypatch):
+    responses = [
+        FakeResponse("0x1"),
+        FakeResponse("0x198"),
+    ]
+    captured = []
+
+    def fake_urlopen(request, timeout):
+        captured.append(json.loads(request.data.decode()))
+        return responses.pop(0)
+
+    monkeypatch.setattr(ethereum_rpc, "urlopen", fake_urlopen)
+
+    client = ethereum_rpc.EthereumRpcClient("https://rpc.example.invalid")
+    assert client.get_block_number() == 408
+
+    assert captured[0]["method"] == "eth_chainId"
+    assert captured[1]["method"] == "eth_blockNumber"
+    assert captured[1]["params"] == []
+
+
+def test_get_block_number_rejects_non_mainnet(monkeypatch):
+    monkeypatch.setattr(
+        ethereum_rpc,
+        "urlopen",
+        lambda *_args, **_kwargs: FakeResponse("0x89"),
+    )
+
+    client = ethereum_rpc.EthereumRpcClient("https://rpc.example.invalid")
+
+    with pytest.raises(ethereum_rpc.EthereumRpcError, match="not Ethereum Mainnet"):
+        client.get_block_number()
+
+
+@pytest.mark.parametrize("result", [None, 123, "invalid", "0x"])
+def test_get_block_number_rejects_invalid_response(monkeypatch, result):
+    responses = [FakeResponse("0x1"), FakeResponse(result)]
+    monkeypatch.setattr(
+        ethereum_rpc,
+        "urlopen",
+        lambda *_args, **_kwargs: responses.pop(0),
+    )
+
+    client = ethereum_rpc.EthereumRpcClient("https://rpc.example.invalid")
+
+    with pytest.raises(ethereum_rpc.EthereumRpcError, match="invalid latest block number"):
+        client.get_block_number()
+
+
+def test_get_block_number_rejects_out_of_range_value(monkeypatch):
+    responses = [FakeResponse("0x1"), FakeResponse(hex(2**63))]
+    monkeypatch.setattr(
+        ethereum_rpc,
+        "urlopen",
+        lambda *_args, **_kwargs: responses.pop(0),
+    )
+
+    client = ethereum_rpc.EthereumRpcClient("https://rpc.example.invalid")
+
+    with pytest.raises(ethereum_rpc.EthereumRpcError, match="out-of-range"):
+        client.get_block_number()

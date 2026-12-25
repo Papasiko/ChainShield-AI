@@ -1,6 +1,6 @@
 from functools import lru_cache
 
-from pydantic import SecretStr, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,6 +37,10 @@ class Settings(BaseSettings):
 
     ethereum_rpc_url: str = "https://ethereum-rpc.publicnode.com"
     ethereum_rpc_timeout_seconds: float = 10.0
+    ethereum_ingestion_enabled: bool = False
+    ethereum_ingestion_start_block: int | None = Field(default=None, ge=0)
+    ethereum_ingestion_poll_seconds: float = Field(default=5.0, gt=0)
+    ethereum_ingestion_confirmations: int = Field(default=12, ge=1)
 
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
 

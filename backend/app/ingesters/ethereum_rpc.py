@@ -80,6 +80,20 @@ class EthereumRpcClient:
         if int(chain_id, 16) != 1:
             raise EthereumRpcError("Configured RPC endpoint is not Ethereum Mainnet")
 
+    def get_block_number(self) -> int:
+        """Return the latest Ethereum Mainnet block number."""
+        self.verify_mainnet()
+        result = self._call("eth_blockNumber", [])
+
+        if not isinstance(result, str) or not _QUANTITY_PATTERN.fullmatch(result):
+            raise EthereumRpcError("Ethereum RPC returned an invalid latest block number")
+
+        block_number = int(result, 16)
+        if block_number > MAX_BLOCK_NUMBER:
+            raise EthereumRpcError("Ethereum RPC returned an out-of-range block number")
+
+        return block_number
+
     def get_block(self, block_number: int) -> EthereumBlock:
         """Fetch and validate a block by number, without transaction bodies."""
         if isinstance(block_number, bool) or not isinstance(block_number, int):
