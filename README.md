@@ -6,7 +6,7 @@ It currently supports direct EVM address screening, with an OFAC SDN ingestion p
 
 The project also includes read-only USDT blacklist checks for Ethereum and TRON.
 
-ChainShield AI is still under active development. It does not index every transaction on a blockchain, prove who controls a wallet, or make legal decisions. A missing sanctions match should never be treated as proof that an address is safe.
+ChainShield AI is still under active development. Its optional Ethereum indexer processes blocks from a configured starting point; it is not a complete historical blockchain archive. The project does not prove wallet ownership or make legal decisions. A missing sanctions match should never be treated as proof that an address is safe.
 
 ## Current status
 
@@ -19,6 +19,11 @@ The current implementation includes:
 - Transactional imports and explicit snapshot activation.
 - Source and entity attribution in screening results.
 - Read-only USDT blacklist checks on Ethereum and TRON.
+- Optional Ethereum Mainnet block and transaction ingestion.
+- Block-hash tracking and bounded reorganization recovery.
+- Transaction, receipt, log, and ERC-20 Transfer event storage.
+- Read-only APIs for ingestion status and indexed transactions.
+- Dashboard panel for ingestion metrics and recent transactions.
 - PostgreSQL audit records for screening requests.
 - A local development environment managed with Docker Compose.
 
@@ -187,6 +192,29 @@ A successful activation makes the imported snapshot available to the wallet scre
 
 If the download, integrity check, validation, or database import fails, review the reported error before retrying. Do not treat a failed import as a successful sanctions-data update.
 
+## Ethereum data ingestion
+
+Ethereum Mainnet ingestion is optional and disabled by default.
+
+When enabled, the background worker processes confirmed blocks, stores transactions and receipts, records logs, decodes ERC-20 Transfer events, and performs bounded reorganization recovery.
+
+Configure `ETHEREUM_INGESTION_ENABLED=true` in the repository root `.env` file to enable the worker. The starting block, polling interval, confirmation depth, maximum reorganization depth, and RPC provider are configurable.
+
+### Read-only API
+
+`GET /v1/ethereum/ingestion/status` returns ingestion configuration and aggregate counts for blocks, processed blocks, transactions, receipts, logs, and token transfers.
+
+`GET /v1/ethereum/transactions` returns locally indexed transactions, newest blocks first. It supports `limit` (1 to 100), `offset`, and an optional `address` filter matching sender or recipient.
+
+Examples:
+
+```text
+GET /v1/ethereum/ingestion/status
+GET /v1/ethereum/transactions?limit=20&offset=0
+```
+
+Ethereum integer values are returned as decimal strings to preserve precision. These endpoints expose locally stored data; they do not retrieve complete historical activity from an external explorer.
+
 ## USDT blacklist checks
 
 These endpoints query the blacklist status exposed by the relevant Tether USDT contract. They are read-only checks and do not submit blockchain transactions.
@@ -217,12 +245,11 @@ The TRON value stored in `supported_chains.chain_id` is an internal registry ide
 
 ## Data coverage and limitations
 
-The current project does not maintain a complete historical index of blockchain transactions.
+The optional Ethereum ingestion worker indexes Ethereum Mainnet blocks from its configured starting block forward. It does not automatically backfill earlier blocks or create a complete historical archive.
 
-Standard Ethereum JSON-RPC access does not provide complete historical address activity by itself. Historical coverage requires an indexer or a provider that explicitly supports it.
+Available coverage depends on the configured starting block, worker uptime, RPC provider availability, confirmation depth, and reorganization recovery limits. Address activity before the first indexed block is not available through these endpoints.
 
-Any future data connector should document its coverage, freshness, limitations, terms, and provider visibility. A full blockchain synchronization is not required for the current implementation.
-
+The API exposes only data stored by this local ingestion pipeline. It does not infer wallet ownership or calculate indirect exposure. Review RPC provider coverage, freshness, limitations, and terms before relying on indexed data.
 ## Running tests
 
 From the repository root, install the backend development dependencies and run the test suite:
@@ -302,7 +329,7 @@ See `THIRD_PARTY_NOTICES.md`.
 
 The next areas of work are:
 
-1. EVM transaction ingestion, transfer decoding, and reorganization handling.
+1. PostgreSQL-backed ingestion integration tests and live Ethereum RPC verification.
 2. Evidence-backed graph investigations with bounded traversal.
 3. Case management, evidence handling, audit history, and reporting.
 4. User identity, role-based access control, and tenant isolation.

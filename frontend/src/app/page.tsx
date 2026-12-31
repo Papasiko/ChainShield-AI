@@ -3,6 +3,7 @@ import { CoreServices } from "@/components/core-services";
 import { WalletScreening } from "@/components/wallet-screening";
 import { TronUsdtCheck } from "@/components/tron-usdt-check";
 import { EthereumUsdtCheck } from "@/components/ethereum-usdt-check";
+import { EthereumIngestion } from "@/components/ethereum-ingestion";
 
 const navigation = [
   { label: "Overview", active: true, icon: "◫" },
@@ -83,6 +84,7 @@ export default function Home() {
           <WalletScreening />
           <EthereumUsdtCheck />
           <TronUsdtCheck />
+          <EthereumIngestion />
 
           <section className="metrics-grid" aria-label="Workspace metrics">
             {systemCards.map((card) => (
