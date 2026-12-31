@@ -55,7 +55,15 @@ def test_readiness_returns_200_when_all_dependencies_are_healthy(monkeypatch) ->
     assert response.json()["status"] == "ready"
 
 
-def test_production_settings_reject_weak_or_missing_secrets() -> None:
+def test_production_settings_reject_weak_or_missing_secrets(monkeypatch) -> None:
+    for name in (
+        "APP_SECRET_KEY",
+        "POSTGRES_PASSWORD",
+        "NEO4J_PASSWORD",
+        "VALKEY_PASSWORD",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
     with pytest.raises(ValidationError):
         Settings(_env_file=None, app_env="production")
 

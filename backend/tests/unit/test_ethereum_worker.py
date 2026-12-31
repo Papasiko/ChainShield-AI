@@ -12,15 +12,23 @@ from app.ingesters.ethereum_block_ingester import (
     ReorgRecoveryResult,
 )
 from app.ingesters.ethereum_rpc import EthereumBlock, EthereumRpcError
+from app.ingesters.ethereum_transaction_ingester import BlockTransactionIngestionResult
 
 
 class FakeConnection:
-    def __init__(self, latest_block=None):
+    def __init__(self, latest_block=None, pending_blocks=None):
         self.latest_block = latest_block
+        self.pending_blocks = list(pending_blocks or [])
 
     async def fetchval(self, query, *args):
         assert "MAX(block_number)" in query
         return self.latest_block
+
+    async def fetch(self, query, *args):
+        assert "transactions_ingested_at IS NULL" in query
+        pending = self.pending_blocks
+        self.pending_blocks = []
+        return pending
 
 
 class FakeAcquire:
@@ -35,8 +43,8 @@ class FakeAcquire:
 
 
 class FakePool:
-    def __init__(self, latest_block=None):
-        self.connection = FakeConnection(latest_block)
+    def __init__(self, latest_block=None, pending_blocks=None):
+        self.connection = FakeConnection(latest_block, pending_blocks)
 
     def acquire(self):
         return FakeAcquire(self.connection)
@@ -341,3 +349,43 @@ def test_worker_retries_after_unexpected_recovery_error(monkeypatch):
     )
 
     assert waits == [0.01]
+def test_worker_processes_pending_transaction_blocks_after_restart(monkeypatch):
+    stop_event = asyncio.Event()
+    pool = FakePool(
+        latest_block=104,
+        pending_blocks=[
+            {"block_number": 103},
+            {"block_number": 104},
+        ],
+    )
+    processed = []
+
+    monkeypatch.setattr(ethereum_worker, "EthereumRpcClient", FakeClient)
+    stop_on_wait(monkeypatch)
+
+    async def fake_ingest_transactions(pool, client, number):
+        processed.append(number)
+        return BlockTransactionIngestionResult(
+            block_number=number,
+            transaction_count=1,
+            receipt_count=1,
+            log_count=2,
+            erc20_transfer_count=1,
+            already_ingested=False,
+        )
+
+    monkeypatch.setattr(
+        ethereum_worker,
+        "ingest_ethereum_block_transactions",
+        fake_ingest_transactions,
+    )
+
+    asyncio.run(
+        ethereum_worker.run_ethereum_ingestion_worker(
+            pool,
+            make_settings(ethereum_ingestion_confirmations=1),
+            stop_event,
+        )
+    )
+
+    assert processed == [103, 104]

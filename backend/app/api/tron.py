@@ -128,7 +128,7 @@ async def check_tron_usdt_freeze(payload: TronFreezeRequest, request: Request) -
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
     checked_at = datetime.now(UTC)
-    status = "BLACKLISTED" if blacklisted else "NOT_BLACKLISTED"
+    status: Literal["BLACKLISTED", "NOT_BLACKLISTED"] = "BLACKLISTED" if blacklisted else "NOT_BLACKLISTED"
     check_id = uuid4()
     pool = request.app.state.db_pool
     async with pool.acquire() as connection:

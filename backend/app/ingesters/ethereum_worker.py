@@ -1,4 +1,4 @@
-"""Background worker for Ethereum Mainnet block ingestion."""
+"""Background worker for Ethereum block and transaction ingestion."""
 
 from __future__ import annotations
 
@@ -16,8 +16,14 @@ from app.ingesters.ethereum_block_ingester import (
     recover_ethereum_reorg,
 )
 from app.ingesters.ethereum_rpc import EthereumRpcClient, EthereumRpcError
+from app.ingesters.ethereum_transaction_ingester import (
+    EthereumTransactionIngestionError,
+    ingest_ethereum_block_transactions,
+)
 
 logger = logging.getLogger(__name__)
+
+_TRANSACTION_INGESTION_BATCH_SIZE = 64
 
 
 async def _wait_or_stop(stop_event: asyncio.Event, seconds: float) -> bool:
@@ -34,7 +40,7 @@ async def run_ethereum_ingestion_worker(
     settings: Settings,
     stop_event: asyncio.Event,
 ) -> None:
-    """Continuously ingest confirmed Ethereum blocks until shutdown."""
+    """Continuously ingest confirmed Ethereum blocks and their transaction data."""
 
     client = EthereumRpcClient(
         settings.ethereum_rpc_url,
@@ -86,19 +92,63 @@ async def run_ethereum_ingestion_worker(
 
             safe_head = head - settings.ethereum_ingestion_confirmations
 
+            # First persist sequential block headers and recover any detected reorg.
             while next_block <= safe_head and not stop_event.is_set():
-                result = await ingest_ethereum_block(
+                block_result = await ingest_ethereum_block(
                     pool,
                     client,
                     next_block,
                 )
 
                 logger.info(
-                    "Ethereum block %s: %s",
-                    result.block.number,
-                    "INSERTED" if result.inserted else "ALREADY EXISTS",
+                    "Ethereum block %s header: %s",
+                    block_result.block.number,
+                    "INSERTED" if block_result.inserted else "ALREADY EXISTS",
                 )
                 next_block += 1
+
+            # Then process stored canonical blocks whose transaction data is incomplete.
+            while not stop_event.is_set():
+                async with pool.acquire() as connection:
+                    pending_blocks = await connection.fetch(
+                        """
+                        SELECT block_number
+                        FROM evm_blocks
+                        WHERE chain_id = $1
+                          AND block_number <= $2
+                          AND transactions_ingested_at IS NULL
+                        ORDER BY block_number ASC
+                        LIMIT $3
+                        """,
+                        ETHEREUM_MAINNET_CHAIN_ID,
+                        safe_head,
+                        _TRANSACTION_INGESTION_BATCH_SIZE,
+                    )
+
+                if not pending_blocks:
+                    break
+
+                for pending in pending_blocks:
+                    if stop_event.is_set():
+                        break
+
+                    block_number = pending["block_number"]
+                    transaction_result = await ingest_ethereum_block_transactions(
+                        pool,
+                        client,
+                        block_number,
+                    )
+
+                    logger.info(
+                        "Ethereum block %s transaction data: transactions=%s, "
+                        "receipts=%s, logs=%s, ERC20 transfers=%s, already_ingested=%s",
+                        transaction_result.block_number,
+                        transaction_result.transaction_count,
+                        transaction_result.receipt_count,
+                        transaction_result.log_count,
+                        transaction_result.erc20_transfer_count,
+                        transaction_result.already_ingested,
+                    )
 
         except EthereumReorgDetected:
             logger.warning(
@@ -107,7 +157,7 @@ async def run_ethereum_ingestion_worker(
             )
 
             try:
-                result = await recover_ethereum_reorg(
+                recovery_result = await recover_ethereum_reorg(
                     pool,
                     client,
                     target_block_number=safe_head,
@@ -116,9 +166,9 @@ async def run_ethereum_ingestion_worker(
                 logger.warning(
                     "Ethereum reorganization recovered: ancestor=%s, "
                     "removed=%s, inserted=%s",
-                    result.common_ancestor,
-                    result.removed_blocks,
-                    result.inserted_blocks,
+                    recovery_result.common_ancestor,
+                    recovery_result.removed_blocks,
+                    recovery_result.inserted_blocks,
                 )
             except EthereumReorgRecoveryError:
                 logger.exception(
@@ -142,6 +192,13 @@ async def run_ethereum_ingestion_worker(
             logger.exception(
                 "Ethereum ingestion stopped because block continuity "
                 "could not be verified."
+            )
+            return
+
+        except EthereumTransactionIngestionError:
+            logger.exception(
+                "Ethereum transaction ingestion stopped because persisted or "
+                "RPC transaction data failed validation."
             )
             return
 

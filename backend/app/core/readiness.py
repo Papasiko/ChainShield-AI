@@ -8,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 
 async def _check_postgres(settings: Settings) -> bool:
-    import asyncpg
+    import asyncpg  # type: ignore[import-untyped]
 
     connection = await asyncpg.connect(
         host=settings.postgres_host,

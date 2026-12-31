@@ -7,7 +7,7 @@ from app.core.config import Settings
 
 async def create_postgres_pool(settings: Settings) -> Any:
     # Import lazily so isolated API tests do not require a live database driver.
-    import asyncpg
+    import asyncpg  # type: ignore[import-untyped]
 
     return await asyncpg.create_pool(
         host=settings.postgres_host,

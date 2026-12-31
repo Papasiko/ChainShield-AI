@@ -138,16 +138,116 @@ CREATE TABLE IF NOT EXISTS evm_blocks (
     UNIQUE (chain_id, block_hash)
 );
 
+ALTER TABLE evm_blocks
+    ADD COLUMN IF NOT EXISTS transactions_ingested_at TIMESTAMPTZ;
 CREATE INDEX IF NOT EXISTS ix_evm_blocks_parent_hash
     ON evm_blocks (chain_id, parent_hash);
 
+CREATE TABLE IF NOT EXISTS evm_transactions (
+    chain_id BIGINT NOT NULL,
+    tx_hash TEXT NOT NULL CHECK (tx_hash ~ '^0x[0-9a-f]{64}$'),
+    block_number BIGINT NOT NULL CHECK (block_number >= 0),
+    block_hash TEXT NOT NULL CHECK (block_hash ~ '^0x[0-9a-f]{64}$'),
+    transaction_index BIGINT NOT NULL CHECK (transaction_index >= 0),
+    from_address TEXT NOT NULL CHECK (from_address ~ '^0x[0-9a-f]{40}$'),
+    to_address TEXT CHECK (to_address IS NULL OR to_address ~ '^0x[0-9a-f]{40}$'),
+    nonce NUMERIC(78, 0) NOT NULL CHECK (nonce >= 0),
+    gas_limit NUMERIC(78, 0) NOT NULL CHECK (gas_limit >= 0),
+    value_raw NUMERIC(78, 0) NOT NULL CHECK (value_raw >= 0),
+    input_data TEXT NOT NULL CHECK (input_data ~ '^0x([0-9a-f]{2})*$'),
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (chain_id, tx_hash),
+    UNIQUE (chain_id, block_number, transaction_index),
+    FOREIGN KEY (chain_id, block_number)
+        REFERENCES evm_blocks (chain_id, block_number) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS ix_evm_transactions_block
+    ON evm_transactions (chain_id, block_number);
+
+CREATE INDEX IF NOT EXISTS ix_evm_transactions_from
+    ON evm_transactions (chain_id, from_address);
+
+CREATE INDEX IF NOT EXISTS ix_evm_transactions_to
+    ON evm_transactions (chain_id, to_address)
+    WHERE to_address IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS evm_transaction_receipts (
+    chain_id BIGINT NOT NULL,
+    tx_hash TEXT NOT NULL,
+    block_number BIGINT NOT NULL CHECK (block_number >= 0),
+    block_hash TEXT NOT NULL CHECK (block_hash ~ '^0x[0-9a-f]{64}$'),
+    transaction_index BIGINT NOT NULL CHECK (transaction_index >= 0),
+    status SMALLINT CHECK (status IS NULL OR status IN (0, 1)),
+    gas_used NUMERIC(78, 0) NOT NULL CHECK (gas_used >= 0),
+    cumulative_gas_used NUMERIC(78, 0) NOT NULL CHECK (cumulative_gas_used >= 0),
+    effective_gas_price NUMERIC(78, 0) CHECK (
+        effective_gas_price IS NULL OR effective_gas_price >= 0
+    ),
+    contract_address TEXT CHECK (
+        contract_address IS NULL OR contract_address ~ '^0x[0-9a-f]{40}$'
+    ),
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (chain_id, tx_hash),
+    FOREIGN KEY (chain_id, tx_hash)
+        REFERENCES evm_transactions (chain_id, tx_hash) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS evm_logs (
+    chain_id BIGINT NOT NULL,
+    tx_hash TEXT NOT NULL,
+    log_index BIGINT NOT NULL CHECK (log_index >= 0),
+    block_number BIGINT NOT NULL CHECK (block_number >= 0),
+    block_hash TEXT NOT NULL CHECK (block_hash ~ '^0x[0-9a-f]{64}$'),
+    transaction_index BIGINT NOT NULL CHECK (transaction_index >= 0),
+    contract_address TEXT NOT NULL CHECK (contract_address ~ '^0x[0-9a-f]{40}$'),
+    topics TEXT[] NOT NULL CHECK (cardinality(topics) <= 4),
+    data TEXT NOT NULL CHECK (data ~ '^0x([0-9a-f]{2})*$'),
+    removed BOOLEAN NOT NULL DEFAULT FALSE,
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (chain_id, tx_hash, log_index),
+    FOREIGN KEY (chain_id, tx_hash)
+        REFERENCES evm_transaction_receipts (chain_id, tx_hash) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS ix_evm_logs_contract
+    ON evm_logs (chain_id, contract_address, block_number);
+
+CREATE TABLE IF NOT EXISTS evm_token_transfers (
+    chain_id BIGINT NOT NULL,
+    tx_hash TEXT NOT NULL,
+    log_index BIGINT NOT NULL,
+    block_number BIGINT NOT NULL CHECK (block_number >= 0),
+    block_hash TEXT NOT NULL CHECK (block_hash ~ '^0x[0-9a-f]{64}$'),
+    token_address TEXT NOT NULL CHECK (token_address ~ '^0x[0-9a-f]{40}$'),
+    from_address TEXT NOT NULL CHECK (from_address ~ '^0x[0-9a-f]{40}$'),
+    to_address TEXT NOT NULL CHECK (to_address ~ '^0x[0-9a-f]{40}$'),
+    amount_raw NUMERIC(78, 0) NOT NULL CHECK (amount_raw >= 0),
+    token_standard TEXT NOT NULL DEFAULT 'ERC20'
+        CHECK (token_standard = 'ERC20'),
+    observed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    PRIMARY KEY (chain_id, tx_hash, log_index),
+    FOREIGN KEY (chain_id, tx_hash, log_index)
+        REFERENCES evm_logs (chain_id, tx_hash, log_index) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS ix_evm_token_transfers_from
+    ON evm_token_transfers (chain_id, from_address, block_number);
+
+CREATE INDEX IF NOT EXISTS ix_evm_token_transfers_to
+    ON evm_token_transfers (chain_id, to_address, block_number);
+
+CREATE INDEX IF NOT EXISTS ix_evm_token_transfers_token
+    ON evm_token_transfers (chain_id, token_address, block_number);
 INSERT INTO schema_migrations (version) VALUES
 ('0001_wallet_screening'),
 ('0002_screening_coverage'),
 ('0003_tron_usdt_freeze_check'),
 ('0004_ethereum_usdt_freeze_check'),
 ('0005_ofac_wallet_address_count'),
-('0006_evm_block_ingestion')
+('0006_evm_block_ingestion'),
+('0007_evm_transaction_ingestion'),
+('0008_evm_block_transaction_progress')
 ON CONFLICT (version) DO NOTHING;
 """
 
