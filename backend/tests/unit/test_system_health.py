@@ -75,3 +75,10 @@ def test_cors_origins_are_parsed_without_empty_entries() -> None:
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
+
+def test_empty_optional_ethereum_ingestion_start_block_is_ignored(monkeypatch) -> None:
+    monkeypatch.setenv("ETHEREUM_INGESTION_START_BLOCK", "")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ethereum_ingestion_start_block is None
