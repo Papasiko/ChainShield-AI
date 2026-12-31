@@ -455,4 +455,3 @@ def test_rejects_duplicate_persisted_rows():
         match="Duplicate persisted row",
     ):
         _assert_rows_match("evm_transactions", [(1, "0xabc", 100)], rows, (1,))
-

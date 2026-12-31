@@ -442,4 +442,3 @@ async def ingest_ethereum_block_transactions(
         erc20_transfer_count=len(transfer_rows),
         already_ingested=False,
     )
-
