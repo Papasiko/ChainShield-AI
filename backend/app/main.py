@@ -1,4 +1,4 @@
-﻿import asyncio
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.chains import router as chains_router
 from app.api.ethereum import router as ethereum_router
+from app.api.ethereum_data import router as ethereum_data_router
 from app.api.screening import router as screening_router
 from app.api.system import router as system_router
 from app.api.tron import router as tron_router
@@ -98,6 +99,7 @@ def create_app(settings: Settings | None = None, db_pool: Any | None = None) -> 
     application.include_router(screening_router)
     application.include_router(tron_router)
     application.include_router(ethereum_router)
+    application.include_router(ethereum_data_router)
     return application
 
 

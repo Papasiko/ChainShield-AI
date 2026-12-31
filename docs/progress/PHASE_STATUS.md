@@ -1,6 +1,6 @@
 # ChainShield AI — Implementation Status
 
-Last updated: 2026-12-24
+Last updated: 2026-12-31
 
 This file records what is implemented and verified in the current project. The PRD describes the broader product direction; it should not be read as a claim that every planned capability is already available.
 
@@ -109,11 +109,41 @@ The manual API checks confirmed a direct OFAC match (including both records for 
 
 These results describe the tested local development setup. They are not a production deployment, penetration test, or verification of every external provider and feature.
 
+## Phase 4 — Ethereum Mainnet block and transaction ingestion
+
+Status: **Implemented; automated tests and static checks passed**
+
+- Optional Ethereum Mainnet ingestion worker, disabled by default.
+- Sequential block-header ingestion with block-hash and parent continuity checks.
+- Configurable starting block, confirmation depth, polling interval, and maximum reorganization depth.
+- Bounded reorganization recovery using a common-ancestor search.
+- Transaction and receipt ingestion with bounded receipt-fetch concurrency.
+- Storage of transaction receipts and logs.
+- ERC-20 Transfer event decoding and transfer storage.
+- Read-only `GET /v1/ethereum/ingestion/status` endpoint for aggregate ingestion state.
+- Read-only `GET /v1/ethereum/transactions` endpoint with pagination and sender/recipient address filtering.
+- Frontend panel showing ingestion metrics and recent indexed transactions.
+
+The PostgreSQL-backed integration tests and live Ethereum RPC operation were not run as part of this verification. The worker's live synchronization behavior has therefore not been verified in this session.
+
+### Verification on 2026-12-31
+
+| Check | Result |
+|---|---|
+| Backend automated tests | 163 passed, 3 skipped |
+| Backend Ruff | Passed |
+| Backend Mypy | Passed; 25 source files |
+| Frontend ESLint | Passed |
+| Frontend TypeScript | Passed |
+| Frontend production build | Passed |
+
+The three skipped backend tests require `CHAINSHIELD_INTEGRATION_DB=chainshield_test`. A successful frontend build verifies compilation, not live connectivity to Ethereum RPC or runtime ingestion.
+
 ## Not implemented yet
 
 The following capabilities remain part of the broader product plan and are not implemented in the current release:
 
-- EVM block, transaction, receipt, and token-transfer ingestion.
+
 - Historical transaction exposure analysis.
 - Neo4j address/transaction graph projection and multi-hop traversal.
 - Bridge and cross-chain transaction correlation.
@@ -127,7 +157,7 @@ The following capabilities remain part of the broader product plan and are not i
 
 ## Verification notes and limitations
 
-- The 98-test result covers the backend automated test suite.
+- The 98-test result above refers to verification on 2026-12-24. The latest backend verification is recorded under Phase 4.
 - A successful unit test does not replace a live check against an external RPC or sanctions provider.
 - The active OFAC snapshot described above is in the current local development database; it is not part of the repository.
 - The current screening endpoint checks exact supported address identifiers. It does not infer that an address belongs to a listed person or entity.
@@ -137,8 +167,7 @@ The following capabilities remain part of the broader product plan and are not i
 
 ## Next implementation priorities
 
-1. Add reliable EVM transaction ingestion with block-hash tracking and reorganization handling.
-2. Decode and store supported native and ERC-20 transfers.
-3. Build a bounded, evidence-backed graph investigation layer.
-4. Add human-reviewed findings and case workflows.
-5. Implement identity, authorization, and tenant isolation before any multi-organization deployment.
+1. Run PostgreSQL-backed ingestion integration tests and verify live Ethereum RPC operation.
+2. Build a bounded, evidence-backed graph investigation layer.
+3. Add human-reviewed findings and case workflows.
+4. Implement identity, authorization, and tenant isolation before any multi-organization deployment.
