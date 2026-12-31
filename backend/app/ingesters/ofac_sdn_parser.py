@@ -14,6 +14,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from pathlib import Path
+from typing import cast
 
 OFAC_SDN_NAMESPACE = (
     "https://sanctionslistservice.ofac.treas.gov/api/PublicationPreview/exports/XML"
@@ -426,8 +427,8 @@ def _parse_entity(elem: ET.Element) -> OfacSdnEntity:
         "first_name": first_name or None,
         "middle_name": middle_name or None,
         "last_name": last_name or None,
-        "programs": list(programs),
-        "remarks": remarks,
+        "programs": cast(list[JsonValue], list(programs)),
+        "remarks": cast(list[JsonValue], remarks),
         "aliases": aliases,
     }
 

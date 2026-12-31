@@ -140,7 +140,7 @@ async def screen_wallet(payload: WalletScreeningRequest, request: Request) -> Wa
                 payload.chain_id,
             )
 
-            result = "OFFICIAL_SANCTIONS_MATCH" if rows else "NO_KNOWN_MATCH"
+            result: Literal["OFFICIAL_SANCTIONS_MATCH", "NO_KNOWN_MATCH"] = "OFFICIAL_SANCTIONS_MATCH" if rows else "NO_KNOWN_MATCH"
             checked_at = datetime.now(UTC)
             snapshot_ids = [row["snapshot_id"] for row in coverage_rows]
             await connection.execute(

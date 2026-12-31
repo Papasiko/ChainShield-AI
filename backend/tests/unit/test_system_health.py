@@ -55,7 +55,15 @@ def test_readiness_returns_200_when_all_dependencies_are_healthy(monkeypatch) ->
     assert response.json()["status"] == "ready"
 
 
-def test_production_settings_reject_weak_or_missing_secrets() -> None:
+def test_production_settings_reject_weak_or_missing_secrets(monkeypatch) -> None:
+    for name in (
+        "APP_SECRET_KEY",
+        "POSTGRES_PASSWORD",
+        "NEO4J_PASSWORD",
+        "VALKEY_PASSWORD",
+    ):
+        monkeypatch.delenv(name, raising=False)
+
     with pytest.raises(ValidationError):
         Settings(_env_file=None, app_env="production")
 
@@ -67,3 +75,10 @@ def test_cors_origins_are_parsed_without_empty_entries() -> None:
         "http://localhost:3000",
         "http://127.0.0.1:3000",
     ]
+
+def test_empty_optional_ethereum_ingestion_start_block_is_ignored(monkeypatch) -> None:
+    monkeypatch.setenv("ETHEREUM_INGESTION_START_BLOCK", "")
+
+    settings = Settings(_env_file=None)
+
+    assert settings.ethereum_ingestion_start_block is None

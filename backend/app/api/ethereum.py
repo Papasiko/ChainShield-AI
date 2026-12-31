@@ -3,10 +3,11 @@
 import asyncio
 import json
 import re
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 from urllib.error import HTTPError, URLError
-from urllib.request import Request as URLRequest, urlopen
+from urllib.request import Request as URLRequest
+from urllib.request import urlopen
 from uuid import uuid4
 
 from fastapi import APIRouter, HTTPException, Request
@@ -130,8 +131,8 @@ async def check_ethereum_usdt_freeze(
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
-    checked_at = datetime.now(timezone.utc)
-    status = "BLACKLISTED" if blacklisted else "NOT_BLACKLISTED"
+    checked_at = datetime.now(UTC)
+    status: Literal["BLACKLISTED", "NOT_BLACKLISTED"] = "BLACKLISTED" if blacklisted else "NOT_BLACKLISTED"
     check_id = uuid4()
     pool = request.app.state.db_pool
     async with pool.acquire() as connection:
