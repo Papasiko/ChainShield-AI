@@ -1,4 +1,5 @@
-﻿import json
+import json
+from urllib.error import HTTPError
 
 import pytest
 
@@ -189,3 +190,97 @@ def test_get_block_number_rejects_out_of_range_value(monkeypatch):
 
     with pytest.raises(ethereum_rpc.EthereumRpcError, match="out-of-range"):
         client.get_block_number()
+def test_rpc_call_retries_transient_connection_errors(monkeypatch):
+    calls = []
+    delays = []
+
+    def fake_urlopen(_request, timeout):
+        calls.append(timeout)
+        if len(calls) < 3:
+            raise OSError("connection reset")
+        return FakeResponse("0x1")
+
+    monkeypatch.setattr(ethereum_rpc, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        ethereum_rpc.time,
+        "sleep",
+        lambda delay: delays.append(delay),
+    )
+
+    client = ethereum_rpc.EthereumRpcClient(
+        "https://rpc.example.invalid",
+        5.0,
+    )
+
+    assert client._call("eth_chainId", []) == "0x1"
+    assert len(calls) == 3
+    assert delays == [0.25, 0.5]
+
+
+def test_rpc_call_retries_transient_http_503(monkeypatch):
+    calls = []
+    delays = []
+
+    def fake_urlopen(_request, timeout):
+        calls.append(1)
+        if len(calls) == 1:
+            raise HTTPError(
+                "https://rpc.example.invalid",
+                503,
+                "Service Unavailable",
+                None,
+                None,
+            )
+        return FakeResponse("0x1")
+
+    monkeypatch.setattr(ethereum_rpc, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        ethereum_rpc.time,
+        "sleep",
+        lambda delay: delays.append(delay),
+    )
+
+    client = ethereum_rpc.EthereumRpcClient(
+        "https://rpc.example.invalid",
+        5.0,
+    )
+
+    assert client._call("eth_chainId", []) == "0x1"
+    assert len(calls) == 2
+    assert delays == [0.25]
+
+
+def test_rpc_call_does_not_retry_http_403(monkeypatch):
+    calls = []
+    delays = []
+
+    def fake_urlopen(_request, timeout):
+        calls.append(1)
+        raise HTTPError(
+            "https://rpc.example.invalid",
+            403,
+            "Forbidden",
+            None,
+            None,
+        )
+
+    monkeypatch.setattr(ethereum_rpc, "urlopen", fake_urlopen)
+    monkeypatch.setattr(
+        ethereum_rpc.time,
+        "sleep",
+        lambda delay: delays.append(delay),
+    )
+
+    client = ethereum_rpc.EthereumRpcClient(
+        "https://rpc.example.invalid",
+        5.0,
+    )
+
+    with pytest.raises(
+        ethereum_rpc.EthereumRpcError,
+        match="request failed",
+    ):
+        client._call("eth_chainId", [])
+
+    assert len(calls) == 1
+    assert delays == []

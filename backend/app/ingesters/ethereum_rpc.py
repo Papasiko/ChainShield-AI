@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from dataclasses import dataclass
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -13,6 +14,12 @@ _HASH_PATTERN = re.compile(r"^0x[0-9a-fA-F]{64}$")
 _ADDRESS_PATTERN = re.compile(r"^0x[0-9a-fA-F]{40}$")
 _DATA_PATTERN = re.compile(r"^0x(?:[0-9a-fA-F]{2})*$")
 MAX_BLOCK_NUMBER = 2**63 - 1
+
+_RPC_MAX_ATTEMPTS = 3
+_RPC_RETRY_BASE_DELAY_SECONDS = 0.25
+_RETRYABLE_HTTP_STATUS_CODES = frozenset({
+    408, 425, 429, 500, 502, 503, 504,
+})
 
 
 class EthereumRpcError(RuntimeError):
@@ -138,11 +145,48 @@ class EthereumRpcClient:
             method="POST",
         )
 
-        try:
-            with urlopen(request, timeout=self.timeout) as response:
-                result = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, TimeoutError, OSError, ValueError) as exc:
-            raise EthereumRpcError(f"Ethereum RPC request failed: {method}") from exc
+        for attempt in range(_RPC_MAX_ATTEMPTS):
+            try:
+                with urlopen(request, timeout=self.timeout) as response:
+                    result = json.loads(response.read().decode("utf-8"))
+                break
+
+            except HTTPError as exc:
+                if (
+                    exc.code not in _RETRYABLE_HTTP_STATUS_CODES
+                    or attempt + 1 >= _RPC_MAX_ATTEMPTS
+                ):
+                    raise EthereumRpcError(
+                        f"Ethereum RPC request failed: {method}"
+                    ) from exc
+
+                exc.close()
+
+            except json.JSONDecodeError as exc:
+                if attempt + 1 >= _RPC_MAX_ATTEMPTS:
+                    raise EthereumRpcError(
+                        f"Ethereum RPC request failed: {method}"
+                    ) from exc
+
+            except (URLError, TimeoutError, OSError) as exc:
+                if isinstance(exc, URLError) and not isinstance(
+                    exc.reason, (OSError, TimeoutError)
+                ):
+                    raise EthereumRpcError(
+                        f"Ethereum RPC request failed: {method}"
+                    ) from exc
+
+                if attempt + 1 >= _RPC_MAX_ATTEMPTS:
+                    raise EthereumRpcError(
+                        f"Ethereum RPC request failed: {method}"
+                    ) from exc
+
+            except (UnicodeError, ValueError) as exc:
+                raise EthereumRpcError(
+                    f"Ethereum RPC request failed: {method}"
+                ) from exc
+
+            time.sleep(_RPC_RETRY_BASE_DELAY_SECONDS * (2 ** attempt))
 
         if not isinstance(result, dict):
             raise EthereumRpcError(f"Invalid Ethereum RPC response: {method}")
