@@ -11,23 +11,54 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: chainshield_test
+          POSTGRES_USER: chainshield
+          POSTGRES_PASSWORD: chainshield-ci-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U chainshield -d chainshield_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    env:
+      POSTGRES_HOST: localhost
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: chainshield_test
+      POSTGRES_USER: chainshield
+      POSTGRES_PASSWORD: chainshield-ci-password
+      CHAINSHIELD_INTEGRATION_DB: chainshield_test
+
     defaults:
       run:
         working-directory: backend
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
           cache-dependency-path: backend/pyproject.toml
+
       - name: Install package and development tools
         run: python -m pip install -e ".[dev]"
+
       - name: Ruff
         run: ruff check app tests
+
       - name: Type check
         run: mypy app
-      - name: Unit tests
+
+      - name: Unit and integration tests
         run: pytest -q
+
       - name: Dependency audit
         run: pip-audit
