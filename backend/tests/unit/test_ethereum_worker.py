@@ -389,3 +389,49 @@ def test_worker_processes_pending_transaction_blocks_after_restart(monkeypatch):
     )
 
     assert processed == [103, 104]
+
+
+def test_worker_stops_before_processing_next_pending_block(monkeypatch):
+    stop_event = asyncio.Event()
+    pool = FakePool(
+        latest_block=104,
+        pending_blocks=[
+            {"block_number": 103},
+            {"block_number": 104},
+        ],
+    )
+    processed = []
+
+    monkeypatch.setattr(ethereum_worker, "EthereumRpcClient", FakeClient)
+    stop_on_wait(monkeypatch)
+
+    async def fake_ingest_transactions(pool, client, number):
+        processed.append(number)
+
+        if number == 103:
+            stop_event.set()
+
+        return BlockTransactionIngestionResult(
+            block_number=number,
+            transaction_count=1,
+            receipt_count=1,
+            log_count=1,
+            erc20_transfer_count=0,
+            already_ingested=False,
+        )
+
+    monkeypatch.setattr(
+        ethereum_worker,
+        "ingest_ethereum_block_transactions",
+        fake_ingest_transactions,
+    )
+
+    asyncio.run(
+        ethereum_worker.run_ethereum_ingestion_worker(
+            pool,
+            make_settings(ethereum_ingestion_confirmations=1),
+            stop_event,
+        )
+    )
+
+    assert processed == [103]

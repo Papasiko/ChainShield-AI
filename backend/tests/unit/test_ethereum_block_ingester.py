@@ -323,3 +323,85 @@ def test_rolls_back_recovery_when_replacement_insert_fails():
     assert pool.connection.blocks[101]["block_hash"] == HASH_B
     assert pool.connection.blocks[102]["block_hash"] == HASH_C
     assert 103 not in pool.connection.blocks
+
+def make_long_chain(start, end):
+    blocks = {}
+    previous_hash = "0x" + "0" * 64
+
+    for number in range(start, end + 1):
+        block_hash = "0x" + f"{number:064x}"
+        blocks[number] = {
+            "block_hash": block_hash,
+            "parent_hash": previous_hash,
+        }
+        previous_hash = block_hash
+
+    return blocks
+
+
+def make_fork_chain(old_chain, ancestor, target):
+    blocks = {
+        ancestor: make_block(
+            ancestor,
+            old_chain[ancestor]["block_hash"],
+            old_chain[ancestor]["parent_hash"],
+        )
+    }
+
+    previous_hash = old_chain[ancestor]["block_hash"]
+
+    for number in range(ancestor + 1, target + 1):
+        block_hash = "0x" + f"{number + 10000:064x}"
+        blocks[number] = make_block(number, block_hash, previous_hash)
+        previous_hash = block_hash
+
+    return blocks
+
+
+def test_recovers_reorganization_at_exact_maximum_depth():
+    pool = FakePool()
+    pool.connection.blocks = make_long_chain(100, 200)
+
+    remote_blocks = make_fork_chain(
+        pool.connection.blocks,
+        ancestor=136,
+        target=201,
+    )
+
+    result = asyncio.run(
+        recover_ethereum_reorg(
+            pool,
+            FakeClient(blocks=remote_blocks),
+            target_block_number=201,
+            max_reorg_depth=64,
+        )
+    )
+
+    assert result.common_ancestor == 136
+    assert result.removed_blocks == 64
+    assert result.inserted_blocks == 65
+    assert pool.connection.blocks[201]["block_hash"] == remote_blocks[201].block_hash
+
+
+def test_rejects_reorganization_one_block_beyond_maximum_depth():
+    pool = FakePool()
+    pool.connection.blocks = make_long_chain(100, 200)
+    original_blocks = pool.connection.blocks.copy()
+
+    remote_blocks = make_fork_chain(
+        original_blocks,
+        ancestor=135,
+        target=201,
+    )
+
+    with pytest.raises(EthereumReorgRecoveryError):
+        asyncio.run(
+            recover_ethereum_reorg(
+                pool,
+                FakeClient(blocks=remote_blocks),
+                target_block_number=201,
+                max_reorg_depth=64,
+            )
+        )
+
+    assert pool.connection.blocks == original_blocks
